@@ -1,5 +1,7 @@
 "use strict";
 /* Bulk tracker. Data lives on this device (IndexedDB) and, once you sign in, in your own Google Drive. */
+/* Raise this with every update. It shows in the menu and at the bottom of Me. */
+const APP_VERSION = "1.4", APP_DATE = "30 Dec 2026";
 const $ = (id) => document.getElementById(id);
 const view = (n) => document.querySelector(`section[data-view="${n}"]`);
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -783,6 +785,7 @@ function setup() {
   $("setupFile").onchange = async (e) => { const f = e.target.files[0]; if (!f) return; await restore(f); if (!S.profile.set) { const t = $("backupMsg").textContent; setup(); $("setupMsg").textContent = t; } };
 }
 async function start() {
+  for (const el of document.querySelectorAll(".ver")) el.textContent = "Version " + APP_VERSION + " · " + APP_DATE;
   route();
   try {
     idb = await openDb();
