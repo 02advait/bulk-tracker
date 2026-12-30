@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bulk tracker</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#02050D">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' blob: data:; connect-src 'self' https://www.googleapis.com https://accounts.google.com; frame-src https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'self'">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="bg"></div>
+<main>
+<header>
+<button class="icon" id="menuBtn" aria-label="Open menu" aria-expanded="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M4 6H20M4 12H20M4 18H20"/></svg></button>
+<h1 id="title">Status</h1>
+<a class="link" id="headLink" href="#quest">Today's quest</a>
+</header>
+<div class="note" id="banner" role="status"><span id="bannerText">Loading your data…</span><button class="small" id="bannerBtn" hidden></button></div>
+
+<section data-view="status"></section>
+<section data-view="quest" hidden></section>
+<section data-view="log" hidden></section>
+<section data-view="exercises" hidden></section>
+<section data-view="foods" hidden></section>
+
+<section data-view="ex" hidden>
+<form class="panel" id="exForm" novalidate>
+<div class="f"><span>Section</span><div class="grid3" id="exSec"><button type="button" data-v="warmup">Warmup</button><button type="button" data-v="stretch">Stretching</button><button type="button" data-v="main">Main</button></div></div>
+<label class="f">Exercise name<input id="exName" maxlength="60" autocomplete="off"></label>
+<div class="grid2"><label class="f">Sets<input id="exSets" inputmode="numeric"></label><label class="f"><span id="exAmtL">Reps per set</span><input id="exAmt" inputmode="numeric"></label></div>
+<div class="grid2" id="exUnit"><button type="button" data-v="reps">Reps</button><button type="button" data-v="sec">Seconds</button></div>
+<label class="f" id="exKgBox">Weight (kg)<input id="exKg" inputmode="decimal"></label>
+<div class="f"><span>Image or GIF (optional)</span><div class="row"><div class="pic" id="exPic"></div><div class="grow" style="gap:8px"><label class="btn">Choose from phone<input type="file" id="exFile" accept="image/*"></label><button type="button" class="dim" id="exPicDel">Remove</button></div></div></div>
+<div class="f"><span>Days (tap to choose)</span><div class="days" id="exDays"></div></div>
+<button class="main">Save exercise</button>
+<div class="mute" id="exMsg" role="status"></div>
+</form>
+</section>
+
+<section data-view="food" hidden>
+<form class="panel" id="foodForm" novalidate>
+<div class="f"><span>Type</span><div class="grid2" id="fdType"><button type="button" data-v="one">Single food</button><button type="button" data-v="many">Meal with choices</button></div></div>
+<label class="f">Food name<input id="fdName" maxlength="60" autocomplete="off"></label>
+<div class="grid2" id="fdOne"><label class="f">Calories<input id="fdK" inputmode="decimal"></label><label class="f">Protein (g)<input id="fdP" inputmode="decimal"></label></div>
+<div class="f" id="fdMany"><div class="chrow mute"><span>Choice</span><span>Calories</span><span>Protein</span><span></span></div><div id="fdRows" style="display:flex;flex-direction:column;gap:8px"></div><button type="button" id="fdAddRow">+ Add choice</button></div>
+<div class="f"><span>Show in the quest on (none = only when you add it)</span><div class="days" id="fdDays"></div></div>
+<div class="f" id="fdNow"><span>Add to today now</span><div class="grid4" id="fdPortion"><button type="button" data-v="0">No</button><button type="button" data-v="0.5">Half</button><button type="button" data-v="1">Full</button><button type="button" data-v="2">Double</button></div></div>
+<button class="main">Save food</button>
+<div class="mute" id="fdMsg" role="status"></div>
+</form>
+</section>
+
+<section data-view="progress" hidden></section>
+
+<section data-view="me" hidden>
+<form class="panel" id="checkForm" novalidate>
+<h2>Daily check-in</h2>
+<div class="grid3"><label class="f">Weight (kg)<input id="mw" inputmode="decimal"></label><label class="f">Height (cm)<input id="mh" inputmode="decimal"></label><label class="f">Age<input id="ma" inputmode="numeric"></label></div>
+<label class="f">Name<input id="mn" maxlength="30" autocomplete="off"></label>
+<button class="main">Save check-in</button>
+<div class="mute" id="checkMsg" role="status"></div>
+</form>
+<form class="panel" id="targetForm" novalidate>
+<h2>Your targets</h2>
+<div class="big" id="tNow"></div>
+<div class="mute" id="tWhy"></div>
+<div class="grid2"><label class="f">Calories<input id="tk" inputmode="numeric"></label><label class="f">Protein (g)<input id="tp" inputmode="numeric"></label></div>
+<div class="grid2"><button>Set my own</button><button type="button" id="tAuto">Use automatic</button></div>
+<div class="mute" id="targetMsg" role="status"></div>
+</form>
+<div class="panel">
+<h2>Google Drive</h2>
+<div class="mute" id="driveInfo"></div>
+<div class="grid2"><button class="main" id="driveSync">Sign in with Google</button><button id="driveOut">Sign out</button></div>
+<div class="mute" id="driveMsg" role="status"></div>
+</div>
+<div class="panel">
+<h2>Backup file</h2>
+<div class="grid2"><button id="export">Save backup</button><label class="btn">Restore<input type="file" id="import" accept=".json,application/json"></label></div>
+<div class="mute" id="backupMsg" role="status">One file with your data and exercise images. It also restores backups from the old app.</div>
+</div>
+<div class="panel">
+<h2>Background</h2>
+<div class="grid2"><label class="btn">Choose photo<input type="file" id="photo" accept="image/*"></label><button id="photoClear">Remove</button></div>
+<div class="mute" id="photoMsg" role="status"></div>
+</div>
+</section>
+</main>
+
+<div id="drawer" hidden><nav aria-label="Menu"><div class="row"><h2 class="caps">Menu</h2><button class="icon dim" id="menuX" aria-label="Close menu"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div><a href="#status">Status</a><a href="#quest">Quest</a><a href="#exercises">Exercises</a><a href="#foods">Foods</a><a href="#progress">Progress</a><a href="#me">Me</a></nav><button class="shut" id="menuShut" aria-label="Close menu" tabindex="-1"></button></div>
+<div class="modal" id="modal" hidden role="dialog" aria-modal="true" aria-label="Message"><div class="panel" id="modalBody"></div></div>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
