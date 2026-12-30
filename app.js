@@ -1,7 +1,7 @@
 "use strict";
 /* Bulk tracker. Data lives on this device (IndexedDB) and, once you sign in, in your own Google Drive. */
 /* Raise this with every update. It shows in the menu and at the bottom of Me. */
-const APP_VERSION = "1.4", APP_DATE = "30 Dec 2026";
+const APP_VERSION = "1.5", APP_DATE = "30 Dec 2026";
 const $ = (id) => document.getElementById(id);
 const view = (n) => document.querySelector(`section[data-view="${n}"]`);
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -43,8 +43,21 @@ const DEFAULT_EX = [
   { id: "pushup", name: "Push-up", sec: "warmup", sets: 2, amt: 10, unit: "reps", kg: 0, days: [1, 3, 5], img: null, ord: 1, u: 0 },
   { id: "diamond", name: "Diamond push-up", sec: "warmup", sets: 2, amt: 6, unit: "reps", kg: 0, days: [1, 3, 5], img: null, ord: 2, u: 0 }
 ];
-const DEFAULT_PROFILE = { name: "Player", age: 25, height: 170, weight0: 60, manual: null, adjust: 0, lastAdjust: null, bg: null, set: false, u: 0 };
-const fresh = () => ({ profile: { ...DEFAULT_PROFILE }, foods: copy(DEFAULT_FOODS), exercises: copy(DEFAULT_EX), days: {}, reset: 0, resetAll: 0 });
+const DEFAULT_WATER = {
+  gender: "male",
+  climate: "hot",
+  workoutBonus: 750,
+  manual: null,
+  wake: "06:00",
+  breakfast: "08:00",
+  lunch: "13:00",
+  dinner: "20:30",
+  sleep: "22:30",
+  smartSkip: true,
+  cups: [200, 320, 500]
+};
+const DEFAULT_PROFILE = { name: "Player", age: 25, height: 170, weight0: 60, manual: null, adjust: 0, lastAdjust: null, bg: null, set: false, water: copy(DEFAULT_WATER), u: 0 };
+const fresh = () => ({ profile: copy(DEFAULT_PROFILE), foods: copy(DEFAULT_FOODS), exercises: copy(DEFAULT_EX), days: {}, reset: 0, resetAll: 0 });
 const newMeta = () => ({ seen: 1, email: "", lastSync: 0, lastBackup: 0, firstUse: Date.now(), dirty: false });
 let S = fresh();
 let meta = newMeta();
@@ -52,6 +65,7 @@ let ready = false;
 /* Each Gmail has its own data on this device. "" is the data of someone who hasn't signed in. */
 let acct = "";
 const slot = (name, a) => (a ? name + "|" + a : name);
+const wCfg = () => ({ ...DEFAULT_WATER, ...(S.profile.water || {}), cups: Array.isArray(S.profile.water && S.profile.water.cups) && S.profile.water.cups.length === 3 ? S.profile.water.cups : DEFAULT_WATER.cups.slice() });
 
 /* ---------- phone storage ---------- */
 let idb = null;
@@ -91,7 +105,7 @@ async function useAccount(next) {
     const s = await dbGet("kv", slot("state", next)), m = await dbGet("kv", slot("meta", next));
     acct = next; S = s ? { ...fresh(), ...s } : fresh(); meta = { ...newMeta(), ...(m || {}), email: next };
     for (const id of ["mw", "mh", "ma", "mn", "tk", "tp"]) delete $(id).dataset.typed;
-    for (const n of ["status", "quest", "log", "exercises", "foods", "progress"]) view(n).innerHTML = "";
+    for (const n of ["status", "quest", "water", "log", "exercises", "foods", "progress"]) view(n).innerHTML = "";
   } finally { ready = true; }
   await persist(); route();
 }
@@ -128,7 +142,7 @@ function picHtml(img, id) {
   return `<svg aria-hidden="true" viewBox="0 0 96 96">${ART[id] || ART.other}</svg>`;
 }
 
-/* ---------- days, targets, XP ---------- */
+/* ---------- days, targets, water & XP ---------- */
 const live = (a) => a.filter((x) => !x.del);
 const entries = () => Object.entries(S.days).sort((a, b) => (a[0] < b[0] ? -1 : 1));
 const planFood = (k) => { const wd = dateOf(k).getDay(); return live(S.foods).filter((f) => f.days.includes(wd)); };
@@ -136,10 +150,103 @@ const secs = ["warmup", "stretch", "main"];
 const planEx = (k) => { const wd = dateOf(k).getDay(); return live(S.exercises).filter((e) => e.days.includes(wd)).sort((a, b) => secs.indexOf(a.sec) - secs.indexOf(b.sec) || a.ord - b.ord); };
 const snapEx = (k) => planEx(k).map(({ id, name, sec, sets, amt, unit, kg }) => ({ id, name, sec, sets, amt, unit, kg }));
 const setsDone = (day, e) => ((day && day.done && day.done[e.id]) || []).slice(0, e.sets).filter(Boolean).length;
+
+function isWorkoutDay(k) {
+  const day = S.days[k];
+  const anyDone = day && day.done && Object.values(day.done).some((a) => Array.isArray(a) && a.some(Boolean));
+  if (anyDone) return true;
+  if (k === today()) return planEx(k).length > 0;
+  return !!(day && day.wo && day.wo.length > 0);
+}
+function baseWaterTarget() {
+  const C = wCfg(), P = S.profile, w = avgWeight();
+  if (C.manual && C.manual >= 500) return Math.round(C.manual);
+  let ml = w * (C.gender === "female" ? 31 : 35);
+  if (P.age >= 55) ml -= 150;
+  if (C.climate === "hot") ml += 450;
+  else if (C.climate === "cold") ml -= 150;
+  return Math.max(1200, Math.round(ml / 50) * 50);
+}
+function waterTargetInfo(k) {
+  const C = wCfg(), day = S.days[k], base = baseWaterTarget();
+  const workout = isWorkoutDay(k) ? Math.max(0, Number(C.workoutBonus) || 0) : 0;
+  const recycle = day && day.waterBonus > 0 ? Math.round(day.waterBonus) : 0; // Hook for Blood Recycle (v1.8)
+  const total = C.manual && C.manual >= 500 ? Math.round(C.manual) + workout + recycle : base + workout + recycle;
+  return { base, workout, recycle, total };
+}
+function waterTotal(day) {
+  return ((day && Array.isArray(day.water) ? day.water : [])).reduce((s, x) => s + (x.ml > 0 ? x.ml : 0), 0);
+}
+function waterTargetFor(k, day) {
+  if (k === today()) return waterTargetInfo(k).total;
+  return (day && day.wt > 0) ? day.wt : waterTargetInfo(k).total;
+}
+function waterStreak() {
+  let n = 0;
+  const t = today(), td = S.days[t];
+  if (waterTotal(td) >= waterTargetFor(t, td)) n++;
+  for (let i = 1; i <= 365; i++) {
+    const k = daysAgo(i), d = S.days[k];
+    if (d && waterTotal(d) >= waterTargetFor(k, d)) n++;
+    else break;
+  }
+  return n;
+}
+const toMin = (hhmm) => { const [h, m] = String(hhmm || "00:00").split(":").map(Number); return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0); };
+const fmtMin = (m) => {
+  const mm = ((m % 1440) + 1440) % 1440, h24 = Math.floor(mm / 60), min = mm % 60;
+  const ap = h24 >= 12 ? "PM" : "AM", h12 = h24 % 12 || 12;
+  return `${h12}:${pad(min)} ${ap}`;
+};
+function waterSchedule() {
+  const C = wCfg();
+  const wake = toMin(C.wake), bf = toMin(C.breakfast), lu = toMin(C.lunch), dn = toMin(C.dinner), sl = toMin(C.sleep);
+  const raw = [
+    { min: wake + 15, label: "After waking up" },
+    { min: bf - 25, label: "Pre-breakfast" },
+    { min: Math.round((bf + lu) / 2), label: "Mid-morning" },
+    { min: lu - 25, label: "Pre-lunch" },
+    { min: lu + 90, label: "Afternoon" },
+    { min: Math.round((lu + dn) / 2) + 45, label: "Evening / Workout" },
+    { min: dn - 25, label: "Pre-dinner" },
+    { min: sl - 45, label: "Before sleep cutoff" }
+  ].filter((s) => s.min >= wake && s.min <= sl - 20).sort((a, b) => a.min - b.min);
+  const dedup = [];
+  for (const s of raw) if (!dedup.length || s.min - dedup[dedup.length - 1].min >= 40) dedup.push(s);
+  return dedup;
+}
+function nextWaterSlot() {
+  const C = wCfg(), slots = waterSchedule();
+  const now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
+  const logs = (S.days[today()] && S.days[today()].water) || [];
+  const lastLog = logs.length ? logs[logs.length - 1] : null;
+  const lastMin = lastLog ? new Date(lastLog.ts).getHours() * 60 + new Date(lastLog.ts).getMinutes() : -999;
+  let next = null;
+  const marked = slots.map((s) => {
+    const past = s.min < nowMin;
+    const skipped = !past && C.smartSkip && lastLog && (nowMin - lastMin <= 45) && (s.min - nowMin <= 45);
+    const item = { ...s, past, skipped, isNext: false };
+    if (!next && !past && !skipped) { item.isNext = true; next = item; }
+    return item;
+  });
+  let leftText = "Cutoff reached · See you tomorrow";
+  if (next) {
+    const diff = next.min - nowMin, h = Math.floor(diff / 60), m = diff % 60;
+    leftText = `${fmtMin(next.min)} (${h ? h + "h " : ""}${m}m left)`;
+  }
+  return { slots: marked, next, leftText };
+}
+
 /* Changes the day. Today's plan follows your lists; past days keep the plan they had. */
 function editDay(k) {
-  const day = S.days[k] || (S.days[k] = { items: {}, done: {}, kg: {}, log: [] });
-  if (k === today()) { day.plan = planFood(k).map((f) => ({ id: f.id, name: f.name })); day.wo = snapEx(k); day.t = targets(); }
+  const day = S.days[k] || (S.days[k] = { items: {}, done: {}, kg: {}, water: [], log: [] });
+  if (!Array.isArray(day.water)) day.water = [];
+  if (k === today()) {
+    day.plan = planFood(k).map((f) => ({ id: f.id, name: f.name }));
+    day.wo = snapEx(k);
+    day.t = targets();
+    day.wt = waterTargetInfo(k).total;
+  }
   day.u = Date.now();
   return day;
 }
@@ -164,18 +271,22 @@ function autoTargets() {
   return { k: Math.round(((10 * w + 6.25 * P.height - 5 * P.age + 5) * 1.55 + 400) / 50) * 50 + P.adjust, p: Math.ceil((w * 1.6) / 5) * 5 };
 }
 const targets = () => (S.profile.manual ? { ...S.profile.manual } : autoTargets());
-/* A full day is 100 XP: food 50 + workout 50, or food 100 when no workout was planned. */
-function score(day, wo) {
+/* A full day is 100 XP (food 50 + workout 50, or food 100 on rest day) + 20 Bonus XP for hitting daily water target. */
+function score(day, wo, k) {
   const t = (day && day.t) || targets(), sum = totals(day), list = wo || (day && day.wo) || [];
   const cal = Math.min(1, sum.k / t.k), pro = Math.min(1, sum.p / t.p), foodPart = (cal + pro) / 2;
   const all = list.reduce((s, e) => s + e.sets, 0), did = list.reduce((s, e) => s + setsDone(day, e), 0);
   const work = all ? did / all : null;
-  return { cal, pro, food: foodPart, work, all, did, sum, t, xp: Math.floor((work === null ? foodPart * 100 : foodPart * 50 + work * 50) + 1e-6) };
+  const baseXp = Math.floor((work === null ? foodPart * 100 : foodPart * 50 + work * 50) + 1e-6);
+  const wMl = waterTotal(day), wTarget = k ? waterTargetFor(k, day) : ((day && day.wt > 0) ? day.wt : baseWaterTarget());
+  const wRatio = wTarget > 0 ? Math.min(1, wMl / wTarget) : 0;
+  const wXp = wMl >= wTarget && wTarget > 0 ? 20 : 0;
+  return { cal, pro, food: foodPart, work, all, did, sum, t, baseXp, wMl, wTarget, wRatio, wXp, xp: baseXp + wXp };
 }
 const need = (level) => Math.round(100 * Math.pow(1.1, level - 1));
 function levelInfo() {
   let xp = 0, full = 0, logged = 0;
-  for (const [, d] of entries()) { const s = score(d); xp += s.xp; if (s.xp >= 100) full++; if (s.sum.k > 0 || s.did > 0) logged++; }
+  for (const [k, d] of entries()) { const s = score(d, null, k); xp += s.xp; if (s.baseXp >= 100) full++; if (s.sum.k > 0 || s.did > 0 || s.wMl > 0) logged++; }
   let level = 1, left = xp;
   while (left >= need(level)) { left -= need(level); level++; }
   return { level, left, need: need(level), xp, full, logged };
@@ -184,9 +295,9 @@ const rank = (l) => (l >= 40 ? "S" : l >= 30 ? "A" : l >= 20 ? "B" : l >= 10 ? "
 function checkLevel() {
   const L = levelInfo();
   if (L.level <= meta.seen) return;
-  const from = meta.seen, s = score(S.days[today()]);
+  const from = meta.seen, s = todayScore();
   meta.seen = L.level; persist();
-  openModal(`<div style="text-align:center;display:flex;flex-direction:column;gap:12px"><h2 class="caps">${s.xp >= 100 ? "Full quest complete" : "Notification"}</h2><div style="font:700 48px/1 var(--head);text-shadow:0 0 18px var(--edge)">LEVEL UP!</div><div style="font-size:18px">Level ${from} → ${L.level}</div><div class="mute">Rank ${rank(L.level)} · Next level needs ${fmt(L.need)} XP</div></div><button class="main" data-act="close">Continue</button>`, "Level up");
+  openModal(`<div style="text-align:center;display:flex;flex-direction:column;gap:12px"><h2 class="caps">${s.baseXp >= 100 ? "Full quest complete" : "Notification"}</h2><div style="font:700 48px/1 var(--head);text-shadow:0 0 18px var(--edge)">LEVEL UP!</div><div style="font-size:18px">Level ${from} → ${L.level}</div><div class="mute">Rank ${rank(L.level)} · Next level needs ${fmt(L.need)} XP</div></div><button class="main" data-act="close">Continue</button>`, "Level up");
 }
 
 /* ---------- actions ---------- */
@@ -214,7 +325,51 @@ function tickSet(id, i) {
   const day = editDay(today()), a = Array.from({ length: e.sets }, (_, j) => !!(day.done[id] || [])[j]);
   a[i] = !a[i]; day.done[id] = a;
   if (e.sec === "main" && a[i] && day.kg[id] === undefined) day.kg[id] = startKg(e);
-  logIt(day, "set", id, a[i] ? i + 1 : -(i + 1)); commit(); checkLevel();
+  logIt(day, "set", id, a[i] ? i + 1 : -(i + 1)); editDay(today()); commit(); checkLevel();
+}
+function addWater(ml) {
+  const v = Math.round(num(ml));
+  if (!(v > 0 && v <= 5000)) return;
+  const k = today(), before = waterTotal(S.days[k]), target = waterTargetInfo(k).total;
+  const day = editDay(k);
+  day.water.push({ id: newId("w"), ml: v, ts: Date.now() });
+  logIt(day, "water", v);
+  commit();
+  const after = waterTotal(day);
+  if (before < target && after >= target) {
+    openModal(`<div style="text-align:center;display:flex;flex-direction:column;gap:10px"><h2 class="caps" style="color:var(--pro)">[ Quest Complete ]</h2><div style="font:700 36px/1 var(--head);text-shadow:0 0 16px var(--edge)">HYDRATION CLEAR</div><div style="font-size:17px">${fmt(after)} / ${fmt(target)} ml · +20 Bonus XP</div><div class="mute">Reminders will keep running until bedtime for bonus hydration.</div></div><button class="main" data-act="close">Continue</button>`, "Hydration complete");
+  }
+  checkLevel();
+}
+function undoWater() {
+  const day = S.days[today()];
+  if (!day || !Array.isArray(day.water) || !day.water.length) return;
+  day.water.pop(); day.u = Date.now(); commit();
+}
+function delWater(id) {
+  const day = S.days[today()];
+  if (!day || !Array.isArray(day.water)) return;
+  day.water = day.water.filter((x) => x.id !== id); day.u = Date.now(); commit();
+}
+function editWaterModal(id) {
+  const day = S.days[today()], rec = day && day.water && day.water.find((x) => x.id === id);
+  if (!rec) return;
+  openModal(`<form id="wEditForm" style="display:flex;flex-direction:column;gap:12px"><h2 class="caps">Edit drink</h2><label class="f">Amount (ml)<input id="wEditMl" inputmode="numeric" value="${rec.ml}"></label><div class="grid2"><button type="button" data-act="close">Cancel</button><button class="main">Save</button></div></form>`, "Edit drink");
+  $("wEditForm").onsubmit = (ev) => {
+    ev.preventDefault();
+    const v = Math.round(num($("wEditMl").value));
+    if (!(v > 0 && v <= 5000)) return;
+    rec.ml = v; day.u = Date.now(); closeModal(); commit(); checkLevel();
+  };
+}
+function customWaterModal() {
+  openModal(`<form id="wCustForm" style="display:flex;flex-direction:column;gap:12px"><h2 class="caps">Add custom water</h2><label class="f">Amount (ml)<input id="wCustMl" inputmode="numeric" placeholder="e.g. 400"></label><div class="grid2"><button type="button" data-act="close">Cancel</button><button class="main">Add</button></div></form>`, "Custom water");
+  $("wCustForm").onsubmit = (ev) => {
+    ev.preventDefault();
+    const v = Math.round(num($("wCustMl").value));
+    if (!(v > 0 && v <= 5000)) return;
+    closeModal(); addWater(v);
+  };
 }
 function lastKg(id) {
   const t = today();
@@ -258,12 +413,12 @@ $("menuX").onclick = $("menuShut").onclick = () => menu(false);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (!$("modal").hidden) { if (S.profile.set) closeModal(); } else if (!$("drawer").hidden) menu(false); } });
 
 /* ---------- pages ---------- */
-let range = 7, tab = "food";
+let range = 7, tab = "food", wTab = "today", wRange = "day";
 const pct = (x) => Math.max(0, Math.min(100, Math.floor(x * 100 + 1e-6)));
 const bar = (x, c = "") => `<div class="bar ${c}"><i style="width:${pct(x)}%"></i></div>`;
 function put(name, html) {
   const el = view(name), a = document.activeElement;
-  if (a && a.tagName === "INPUT" && el.contains(a)) return; // never redraw under someone typing
+  if (a && (a.tagName === "INPUT" || a.tagName === "SELECT") && el.contains(a)) return; // never redraw under someone typing
   const key = a && el.contains(a) && a.dataset.key;
   el.innerHTML = html;
   if (key) { const b = el.querySelector(`[data-key="${CSS.escape(key)}"]`); if (b) b.focus({ preventScroll: true }); }
@@ -272,13 +427,13 @@ const here = () => { const [v, id] = location.hash.slice(1).split("/"); return {
 function render() {
   if (!ready) return;
   const { v } = here();
-  if (v === "status") drawStatus(); else if (v === "quest") drawQuest(); else if (v === "log") drawLog();
+  if (v === "status") drawStatus(); else if (v === "quest") drawQuest(); else if (v === "water") drawWater(); else if (v === "log") drawLog();
   else if (v === "exercises") drawExercises(); else if (v === "foods") drawFoods(); else if (v === "progress") drawProgress(); else if (v === "me") drawMe();
   const bg = S.profile.bg; if (bg) loadPic(bg);
   $("bg").style.backgroundImage = bg && urls[bg] ? `linear-gradient(rgba(2,5,13,.6),rgba(2,5,13,.85)),url("${urls[bg]}")` : "";
   showBanner();
 }
-const todayScore = () => score({ ...(S.days[today()] || { items: {}, done: {} }), t: targets() }, snapEx(today()));
+const todayScore = () => score({ ...(S.days[today()] || { items: {}, done: {}, water: [] }), t: targets() }, snapEx(today()), today());
 function drawStatus() {
   const P = S.profile, L = levelInfo(), s = todayScore(), w = weights(), t = targets();
   const mon = new Date(); mon.setHours(12, 0, 0, 0); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
@@ -293,14 +448,15 @@ function drawStatus() {
 <div class="row"><strong>Level up bar</strong><strong id="xp">${fmt(L.left)} / ${fmt(L.need)} XP</strong></div>${bar(L.left / L.need, "xp")}
 <div class="row"><span>Food quest today</span><span>${pct(s.food)}%</span></div>${bar(s.food)}
 <div class="row"><span>Workout quest today</span><span>${s.work === null ? "Rest day" : pct(s.work) + "%"}</span></div>${bar(s.work === null ? 0 : s.work, "pro")}
-<div class="mute">A full quest gives 100 XP. Your XP carries over every day.</div></div>
+<div class="row"><span>Water quest today</span><span>${fmt(s.wMl)} / ${fmt(s.wTarget)} ml (${pct(s.wRatio)}%)</span></div>${bar(s.wRatio, "water")}
+<div class="mute">Full quest = 100 XP · Daily water goal = +20 Bonus XP.</div></div>
 <div style="font-size:14px">Each level needs 10% more XP</div>
 <div class="grid4">${[0, 1, 2, 3].map((i) => `<div style="padding:8px 2px;text-align:center;background:var(--well);border:1px solid var(--field)"><div style="font-size:13px;color:var(--mute)">Lv ${L.level + i} → ${L.level + i + 1}</div><div style="font:700 19px var(--head)">${fmt(need(L.level + i))} XP</div></div>`).join("")}</div>
 <div class="grid2">${tiles.map(([a, b]) => `<div class="panel" style="gap:0;padding:10px 12px"><span class="mute">${a}</span><span class="big" style="font-size:23px">${esc(b)}</span></div>`).join("")}</div>`);
 }
 function drawQuest() {
   const k = today(), day = S.days[k], s = todayScore();
-  const head = `<div class="panel"><div class="row"><strong>Full quest, ${esc(nice(k))}</strong><span class="big" style="color:var(--accent)" id="dayXp">${s.xp} / 100 XP</span></div>${bar(s.xp / 100, "xp")}<div class="mute">${s.xp >= 100 ? "Full quest complete." : s.work === null ? "Rest day: the food quest alone earns 100 XP." : "Complete both parts to earn 100 XP."}</div></div>
+  const head = `<div class="panel"><div class="row"><strong>Full quest, ${esc(nice(k))}</strong><span class="big" style="color:var(--accent)" id="dayXp">${s.baseXp} / 100 XP${s.wXp ? " +" + s.wXp : ""}</span></div>${bar(s.baseXp / 100, "xp")}<div class="mute">${s.baseXp >= 100 ? "Full quest complete." : s.work === null ? "Rest day: the food quest alone earns 100 XP." : "Complete both parts to earn 100 XP."}</div></div>
 <div class="grid2"><button class="tab" data-act="tab" data-v="food" data-key="t1" aria-pressed="${tab === "food"}"><span>Food quest</span><span>${s.food >= 1 ? "✓ Complete" : pct(s.food) + "% done"}</span></button><button class="tab" data-act="tab" data-v="work" data-key="t2" aria-pressed="${tab === "work"}"><span>Workout quest</span><span>${s.work === null ? "Rest day" : s.work >= 1 ? "✓ Complete" : pct(s.work) + "% done"}</span></button></div>`;
   let body;
   if (tab === "food") {
@@ -325,14 +481,169 @@ function drawQuest() {
   }
   put("quest", head + body);
 }
+
+/* ---------- Water view (v1.5) ---------- */
+function drawWater() {
+  const k = today(), day = S.days[k], C = wCfg(), info = waterTargetInfo(k);
+  const ml = waterTotal(day), ratio = info.total > 0 ? ml / info.total : 0, p = pct(ratio), done = ml >= info.total && info.total > 0;
+  const streak = waterStreak(), sched = nextWaterSlot();
+  const subtabs = `<div class="grid3 w-subtabs">
+    <button data-act="wtab" data-v="today" data-key="wt-today" aria-pressed="${wTab === "today"}">Today</button>
+    <button data-act="wtab" data-v="history" data-key="wt-hist" aria-pressed="${wTab === "history"}">History</button>
+    <button data-act="wtab" data-v="setup" data-key="wt-setup" aria-pressed="${wTab === "setup"}">Setup</button>
+  </div>`;
+
+  let body = "";
+  if (wTab === "today") {
+    const waveH = Math.min(100, Math.max(8, Math.round(ratio * 100)));
+    const logs = (day && Array.isArray(day.water) ? day.water : []);
+    body = `
+    <div class="panel w-hero">
+      <div class="w-wave-wrap"><div class="w-fill" style="height:${waveH}%"><div class="w-wave"></div><div class="w-wave w2"></div></div></div>
+      <div class="row">
+        <span class="w-badge">🔥 ${streak}-day streak</span>
+        <span class="w-badge${done ? " done" : ""}">${done ? "✓ Goal Hit · Bonus Hydration" : "+20 Bonus XP at 100%"}</span>
+      </div>
+      <div style="text-align:center;padding:12px 0">
+        <div class="w-num">${fmt(ml)}<small>ml</small></div>
+        <div class="mute" style="color:var(--ink)">Target: <strong>${fmt(info.total)} ml</strong> (${p}%)</div>
+        ${info.workout ? `<div class="mute" style="color:var(--pro);margin-top:4px">⚡ Workout day boost: +${fmt(info.workout)} ml included</div>` : `<div class="mute" style="margin-top:4px">Rest day base target · Log a workout to boost +${fmt(C.workoutBonus)} ml</div>`}
+      </div>
+      <div class="row" style="font-size:13px;background:rgba(2,5,13,.65);padding:8px 10px;border:1px solid var(--field)">
+        <span class="mute">Next drink</span>
+        <strong style="color:var(--pro)">${esc(sched.leftText)}</strong>
+      </div>
+    </div>
+
+    <div class="grid3">
+      ${C.cups.map((c, i) => `<button class="w-cup" data-act="wadd" data-ml="${c}" data-key="wc-${i}"><strong>+${c} ml</strong><span>Cup ${i + 1}</span></button>`).join("")}
+    </div>
+    <div class="grid2">
+      <button class="main" data-act="wcustom" data-key="w-cust">+ Custom ml</button>
+      <button class="dim" data-act="wundo" data-key="w-undo" ${logs.length ? "" : "disabled"}>Undo last</button>
+    </div>
+
+    <div class="panel" style="gap:6px">
+      <div class="row"><h2 class="caps">Today's schedule</h2><span class="mute">${C.smartSkip ? "Smart Skip ON" : "Smart Skip OFF"}</span></div>
+      ${sched.slots.map((s) => `<div class="w-slot${s.isNext ? " next" : s.skipped ? " skip" : s.past ? " past" : ""}">
+        <span>${esc(s.label)}</span>
+        <strong>${fmtMin(s.min)}${s.isNext ? " · NEXT" : s.skipped ? " · SKIPPED" : ""}</strong>
+      </div>`).join("")}
+      <div class="mute">Keeps reminding until bedtime (${fmtMin(toMin(C.sleep))}) even after hitting 100%.</div>
+    </div>`;
+  } else if (wTab === "history") {
+    const logs = (day && Array.isArray(day.water) ? day.water : []).slice().reverse();
+    let chart = "", avgTxt = "";
+    const W = 320, H = 140;
+    if (wRange === "day") {
+      const bins = [0, 0, 0, 0, 0, 0]; // 0-4, 4-8, 8-12, 12-16, 16-20, 20-24
+      for (const r of (day && day.water) || []) { const h = new Date(r.ts).getHours(); bins[Math.min(5, Math.floor(h / 4))] += r.ml; }
+      const max = Math.max(600, ...bins) * 1.15, st = W / 6, y = (v) => H - (v / max) * H;
+      const lbls = ["0-4", "4-8", "8-12", "12-16", "16-20", "20-24"];
+      chart = `<svg class="chart" viewBox="0 0 ${W} ${H + 18}" role="img" aria-label="Hourly water intake today">${bins.map((v, i) => `<rect x="${i * st + st * 0.16}" y="${y(v)}" width="${st * 0.68}" height="${H - y(v)}" fill="#4CC3FF"><title>${lbls[i]}h: ${fmt(v)} ml</title></rect><text x="${i * st + st / 2}" y="${H + 14}" text-anchor="middle" font-size="11" fill="#93B4DA">${lbls[i]}</text>`).join("")}</svg>`;
+      avgTxt = `Today: ${fmt(ml)} / ${fmt(info.total)} ml`;
+    } else {
+      const n = wRange === "week" ? 7 : 30, vals = [];
+      for (let i = n - 1; i >= 0; i--) { const dk = daysAgo(i); vals.push([dk, waterTotal(S.days[dk])]); }
+      const have = vals.filter((v) => v[1] > 0).map((v) => v[1]);
+      const max = Math.max(info.total, ...have, 1000) * 1.1, st = W / n, y = (v) => H - (v / max) * H;
+      chart = `<svg class="chart" viewBox="0 0 ${W} ${H + 18}" role="img" aria-label="Water intake for the last ${n} days">${vals.map(([dk, v], i) => `<rect x="${i * st + st * 0.14}" y="${y(v)}" width="${st * 0.72}" height="${H - y(v)}" fill="#4CC3FF"><title>${dk}: ${fmt(v)} ml</title></rect>${n === 7 || i % 7 === 1 ? `<text x="${i * st + st / 2}" y="${H + 14}" text-anchor="middle" font-size="11" fill="#93B4DA">${n === 7 ? DAYS[dateOf(dk).getDay()] : dateOf(dk).getDate()}</text>` : ""}`).join("")}<line x1="0" x2="${W}" y1="${y(info.total)}" y2="${y(info.total)}" stroke="#8FE3FF" stroke-width="1.5" stroke-dasharray="5 4"/></svg>`;
+      avgTxt = have.length ? `Average: ${fmt(avg(have))} ml` : "No logs in this period yet";
+    }
+    body = `
+    <div class="grid3">
+      <button data-act="wrange" data-v="day" data-key="wr-d" aria-pressed="${wRange === "day"}">Day</button>
+      <button data-act="wrange" data-v="week" data-key="wr-w" aria-pressed="${wRange === "week"}">Week</button>
+      <button data-act="wrange" data-v="month" data-key="wr-m" aria-pressed="${wRange === "month"}">Month</button>
+    </div>
+    <div class="panel">
+      <div class="row"><h2 class="caps">Intake chart</h2><span class="mute">${esc(avgTxt)}</span></div>
+      ${chart}
+      ${wRange !== "day" ? '<div class="mute">Dashed line is your current daily target.</div>' : ""}
+    </div>
+    <div class="panel list">
+      <div class="row" style="padding:10px 0 4px"><h2 class="caps">Today's records</h2><span class="mute">${logs.length} ${logs.length === 1 ? "drink" : "drinks"}</span></div>
+      ${logs.map((r) => {
+        const tm = new Date(r.ts).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+        return `<div class="item"><span class="grow"><strong>${fmt(r.ml)} ml</strong><span class="mute">${esc(tm)}</span></span><button class="small" data-act="wedit" data-id="${esc(r.id)}" aria-label="Edit ${r.ml} ml">Edit</button><button class="small dim" data-act="wdel" data-id="${esc(r.id)}" aria-label="Delete ${r.ml} ml">Del</button></div>`;
+      }).join("") || '<div class="item mute">No drinks logged today yet.</div>'}
+    </div>`;
+  } else {
+    body = `
+    <form class="panel" id="wSetupForm" novalidate>
+      <h2 class="caps">Auto-Target Calculator</h2>
+      <div class="mute">Uses your profile weight (${avgWeight().toFixed(1)} kg) & age (${S.profile.age}).</div>
+      <div class="grid2">
+        <label class="f">Gender<select id="wsGender"><option value="male"${C.gender === "male" ? " selected" : ""}>Male</option><option value="female"${C.gender === "female" ? " selected" : ""}>Female</option></select></label>
+        <label class="f">Climate<select id="wsClimate"><option value="hot"${C.climate === "hot" ? " selected" : ""}>Hot / Humid</option><option value="moderate"${C.climate === "moderate" ? " selected" : ""}>Moderate</option><option value="cold"${C.climate === "cold" ? " selected" : ""}>Cold</option></select></label>
+      </div>
+      <div class="grid2">
+        <label class="f">Workout boost (ml)<input id="wsWorkout" inputmode="numeric" value="${C.workoutBonus}"></label>
+        <label class="f">Manual base (blank=auto)<input id="wsManual" inputmode="numeric" value="${C.manual || ""}" placeholder="${baseWaterTarget()}"></label>
+      </div>
+      <div class="mute">Rest day: <strong>${fmt(baseWaterTarget())} ml</strong> · Workout day: <strong>${fmt(baseWaterTarget() + Number(C.workoutBonus || 0))} ml</strong></div>
+
+      <h2 class="caps" style="padding-top:8px">Meal-Aware Schedule</h2>
+      <div class="grid2">
+        <label class="f">Wake up<input type="time" id="wsWake" value="${esc(C.wake)}"></label>
+        <label class="f">Breakfast<input type="time" id="wsBf" value="${esc(C.breakfast)}"></label>
+      </div>
+      <div class="grid2">
+        <label class="f">Lunch<input type="time" id="wsLunch" value="${esc(C.lunch)}"></label>
+        <label class="f">Dinner<input type="time" id="wsDinner" value="${esc(C.dinner)}"></label>
+      </div>
+      <div class="grid2">
+        <label class="f">Bedtime<input type="time" id="wsSleep" value="${esc(C.sleep)}"></label>
+        <label class="f">Smart Skip<select id="wsSkip"><option value="1"${C.smartSkip ? " selected" : ""}>On</option><option value="0"${!C.smartSkip ? " selected" : ""}>Off</option></select></label>
+      </div>
+
+      <h2 class="caps" style="padding-top:8px">Quick-Add Cups (ml)</h2>
+      <div class="grid3">
+        <label class="f">Cup 1<input id="wsCup0" inputmode="numeric" value="${C.cups[0]}"></label>
+        <label class="f">Cup 2<input id="wsCup1" inputmode="numeric" value="${C.cups[1]}"></label>
+        <label class="f">Cup 3<input id="wsCup2" inputmode="numeric" value="${C.cups[2]}"></label>
+      </div>
+      <button class="main">Save water settings</button>
+      <div class="mute" id="wsMsg" role="status"></div>
+    </form>`;
+  }
+  put("water", subtabs + body);
+  if (wTab === "setup" && $("wSetupForm")) {
+    $("wSetupForm").onsubmit = (ev) => {
+      ev.preventDefault(); if (!ready) return;
+      const wb = Math.max(0, Math.min(3000, Math.round(num($("wsWorkout").value) || 0)));
+      const manRaw = $("wsManual").value.trim(), man = manRaw ? Math.round(num(manRaw)) : null;
+      if (man !== null && !(man >= 500 && man <= 8000)) { $("wsMsg").textContent = "Manual base must be 500 to 8000 ml (or blank for auto)."; return; }
+      const cups = [0, 1, 2].map((i) => Math.round(num($("wsCup" + i).value)));
+      if (cups.some((c) => !(c >= 50 && c <= 2000))) { $("wsMsg").textContent = "Cup sizes must be 50 to 2000 ml."; return; }
+      S.profile.water = {
+        gender: $("wsGender").value === "female" ? "female" : "male",
+        climate: ["hot", "moderate", "cold"].includes($("wsClimate").value) ? $("wsClimate").value : "hot",
+        workoutBonus: wb,
+        manual: man,
+        wake: $("wsWake").value || DEFAULT_WATER.wake,
+        breakfast: $("wsBf").value || DEFAULT_WATER.breakfast,
+        lunch: $("wsLunch").value || DEFAULT_WATER.lunch,
+        dinner: $("wsDinner").value || DEFAULT_WATER.dinner,
+        sleep: $("wsSleep").value || DEFAULT_WATER.sleep,
+        smartSkip: $("wsSkip").value === "1",
+        cups
+      };
+      S.profile.u = Date.now();
+      refreshToday(); commit();
+      if ($("wsMsg")) $("wsMsg").textContent = "Water settings saved.";
+    };
+  }
+}
+
 function drawLog() {
   const past = entries().filter(([k]) => k < today()).reverse().slice(0, 90);
   put("log", past.map(([k, d]) => {
-    const s = score(d), its = Object.entries(d.items).filter(([, i]) => units(i) > 0);
+    const s = score(d, null, k), its = Object.entries(d.items).filter(([, i]) => units(i) > 0);
     const ate = its.map(([, i]) => [i.n ? `${esc(i.name)} × ${i.n}` : "", ...(i.picks || []).map((c) => esc(c.name))].filter(Boolean).join(", "));
     const skipped = (d.plan || []).filter((f) => !(d.items[f.id] && units(d.items[f.id]) > 0)).map((f) => esc(f.name));
     const wo = (d.wo || []).map((e) => { const n = setsDone(d, e), kg = (d.kg || {})[e.id]; return `${esc(e.name)} ${n}/${e.sets}${n && kg > 0 ? " at " + kg + " kg" : ""}`; });
-    return `<div class="panel" style="gap:5px"><div class="row"><h2>${esc(nice(k))}</h2><strong style="color:var(--accent)">${s.xp} XP</strong></div><div>${fmt(s.sum.k)} kcal · ${fmt(s.sum.p)} g protein${d.w ? " · " + d.w + " kg" : ""}</div><div class="mute">Ate: ${ate.join(", ") || "nothing logged"}</div>${skipped.length ? `<div class="mute">Skipped: ${skipped.join(", ")}</div>` : ""}<div style="font-size:14px;color:var(--pro)">Workout: ${wo.length ? wo.join(", ") : "rest day"}</div></div>`;
+    return `<div class="panel" style="gap:5px"><div class="row"><h2>${esc(nice(k))}</h2><strong style="color:var(--accent)">${s.xp} XP</strong></div><div>${fmt(s.sum.k)} kcal · ${fmt(s.sum.p)} g protein${s.wMl ? " · " + fmt(s.wMl) + " ml water" : ""}${d.w ? " · " + d.w + " kg" : ""}</div><div class="mute">Ate: ${ate.join(", ") || "nothing logged"}</div>${skipped.length ? `<div class="mute">Skipped: ${skipped.join(", ")}</div>` : ""}<div style="font-size:14px;color:var(--pro)">Workout: ${wo.length ? wo.join(", ") : "rest day"}</div></div>`;
   }).join("") || '<div class="panel quiet">No past days yet. Tomorrow you will see today here.</div>');
 }
 function drawExercises() {
@@ -380,8 +691,8 @@ function drawMe() {
   $("driveSync").textContent = meta.lastSync ? "Sync now" : "Sign in with Google";
   $("driveSync").disabled = !GOOGLE_CLIENT_ID || syncing; $("driveOut").disabled = !acct || syncing;
 }
-const TITLES = { status: "Status", quest: "Daily quest", log: "Past days", exercises: "Exercises", foods: "Foods", ex: "Add exercise", food: "Add food", progress: "Progress", me: "Me" };
-const LINKS = { status: ["#quest", "Today's quest"], quest: ["#log", "Past days"], log: ["#quest", "‹ Quest"], exercises: ["#quest", "Today"], foods: ["#quest", "Today"], ex: ["#exercises", "‹ Exercises"], food: ["#foods", "‹ Foods"], progress: ["#log", "Past days"], me: ["#status", "Status"] };
+const TITLES = { status: "Status", quest: "Daily quest", water: "Water", log: "Past days", exercises: "Exercises", foods: "Foods", ex: "Add exercise", food: "Add food", progress: "Progress", me: "Me" };
+const LINKS = { status: ["#quest", "Today's quest"], quest: ["#log", "Past days"], water: ["#quest", "Today's quest"], log: ["#quest", "‹ Quest"], exercises: ["#quest", "Today"], foods: ["#quest", "Today"], ex: ["#exercises", "‹ Exercises"], food: ["#foods", "‹ Foods"], progress: ["#log", "Past days"], me: ["#status", "Status"] };
 function route() {
   const { v, id } = here();
   for (const s of document.querySelectorAll("section[data-view]")) s.hidden = s.dataset.view !== v;
@@ -416,6 +727,13 @@ document.addEventListener("click", (e) => {
   if (act === "yes") { closeModal(true); return; }
   if (!ready) return;
   if (act === "tab") { tab = b.dataset.v; render(); }
+  else if (act === "wtab") { wTab = b.dataset.v; render(); }
+  else if (act === "wrange") { wRange = b.dataset.v; render(); }
+  else if (act === "wadd") addWater(b.dataset.ml);
+  else if (act === "wcustom") customWaterModal();
+  else if (act === "wundo") undoWater();
+  else if (act === "wedit") editWaterModal(id);
+  else if (act === "wdel") delWater(id);
   else if (act === "range") { range = +b.dataset.v; render(); }
   else if (act === "add") addServing(id, +b.dataset.d);
   else if (act === "addNow") { addServing(id, 1); if ($("modal").hidden) { b.isConnected && (b.textContent = "Added"); const n = view("foods").querySelector(`[data-key="a-${CSS.escape(id)}"]`); if (n) n.textContent = "Added"; } }
@@ -557,10 +875,23 @@ const okNum = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
 const str = (v, n = 80) => String(v === undefined || v === null ? "" : v).slice(0, n);
 const okDays = (a) => (Array.isArray(a) ? ALL.filter((d) => a.includes(d)) : []);
 const okId = (v) => typeof v === "string" && /^[\w-]{1,40}$/.test(v);
+const okTime = (v) => typeof v === "string" && /^\d{2}:\d{2}$/.test(v);
 const stamp = (v) => (okNum(v) ? Math.min(v, Date.now()) : 0);
+function cleanWaterCfg(w) {
+  const o = copy(DEFAULT_WATER);
+  if (!isObj(w)) return o;
+  if (w.gender === "male" || w.gender === "female") o.gender = w.gender;
+  if (["hot", "moderate", "cold"].includes(w.climate)) o.climate = w.climate;
+  if (okNum(w.workoutBonus) && w.workoutBonus <= 3000) o.workoutBonus = Math.round(w.workoutBonus);
+  if (okNum(w.manual) && w.manual >= 500 && w.manual <= 8000) o.manual = Math.round(w.manual);
+  for (const k of ["wake", "breakfast", "lunch", "dinner", "sleep"]) if (okTime(w[k])) o[k] = w[k];
+  if (typeof w.smartSkip === "boolean") o.smartSkip = w.smartSkip;
+  if (Array.isArray(w.cups) && w.cups.length === 3 && w.cups.every((c) => okNum(c) && c >= 50 && c <= 2000)) o.cups = w.cups.map(Math.round);
+  return o;
+}
 function cleanDay(d) {
   if (!isObj(d) || !isObj(d.items)) return null;
-  const o = { items: {}, done: {}, kg: {}, log: Array.isArray(d.log) ? d.log.filter(Array.isArray).slice(-60) : [], plan: [], wo: [], u: stamp(d.u) };
+  const o = { items: {}, done: {}, kg: {}, water: [], log: Array.isArray(d.log) ? d.log.filter(Array.isArray).slice(-60) : [], plan: [], wo: [], u: stamp(d.u) };
   for (const [id, i] of Object.entries(d.items)) if (okId(id) && isObj(i) && okNum(i.n) && okNum(i.k) && okNum(i.p)) {
     o.items[id] = { n: i.n, name: str(i.name), k: i.k, p: i.p };
     if (Array.isArray(i.picks)) o.items[id].picks = i.picks.filter((c) => isObj(c) && okNum(c.k) && okNum(c.p)).map((c) => ({ name: str(c.name), k: c.k, p: c.p }));
@@ -569,6 +900,9 @@ function cleanDay(d) {
   if (Array.isArray(d.wo)) o.wo = d.wo.filter((e) => isObj(e) && okId(e.id) && Number.isInteger(e.sets) && e.sets > 0 && e.sets <= 10).map((e) => ({ id: e.id, name: str(e.name), sec: secs.includes(e.sec) ? e.sec : "warmup", sets: e.sets, amt: okNum(e.amt) ? e.amt : 1, unit: e.unit === "sec" ? "sec" : "reps", kg: okNum(e.kg) ? e.kg : 0 }));
   if (isObj(d.done)) for (const [id, a] of Object.entries(d.done)) if (okId(id) && Array.isArray(a)) o.done[id] = a.slice(0, 10).map(Boolean);
   if (isObj(d.kg)) for (const [id, v] of Object.entries(d.kg)) if (okId(id) && okNum(v)) o.kg[id] = v;
+  if (Array.isArray(d.water)) o.water = d.water.filter((r) => isObj(r) && okNum(r.ml) && r.ml > 0 && r.ml <= 5000).slice(-100).map((r) => ({ id: okId(r.id) ? r.id : newId("w"), ml: Math.round(r.ml), ts: okNum(r.ts) ? r.ts : Date.now() }));
+  if (okNum(d.wt) && d.wt > 0) o.wt = Math.round(d.wt);
+  if (okNum(d.waterBonus) && d.waterBonus > 0) o.waterBonus = Math.round(d.waterBonus);
   if (isObj(d.t) && d.t.k > 0 && d.t.p > 0) o.t = { k: +d.t.k, p: +d.t.p };
   if (okNum(d.w) && d.w > 0) o.w = d.w;
   return o;
@@ -576,13 +910,14 @@ function cleanDay(d) {
 function clean(data) {
   if (!isObj(data) || data.app !== "bulk-tracker" || !isObj(data.profile) || !Array.isArray(data.foods)) throw new Error("That file isn't a Bulk tracker backup.");
   if (![1, 2].includes(data.v)) throw new Error("This data was made by a newer version. Reload the app to update it first.");
-  const old = data.v === 1, out = { profile: { ...DEFAULT_PROFILE }, foods: [], exercises: [], days: {}, reset: stamp(data.reset), resetAll: stamp(data.resetAll) }, src = data.profile, P = out.profile;
+  const old = data.v === 1, out = { profile: copy(DEFAULT_PROFILE), foods: [], exercises: [], days: {}, reset: stamp(data.reset), resetAll: stamp(data.resetAll) }, src = data.profile, P = out.profile;
   for (const k of ["age", "height", "weight0"]) if (okNum(src[k]) && src[k] > 0) P[k] = src[k];
   if (Number.isFinite(src.adjust)) P.adjust = src.adjust;
   if (typeof src.name === "string" && src.name) P.name = str(src.name, 30);
   if (isObj(src.manual) && src.manual.k > 0 && src.manual.p > 0) P.manual = { k: +src.manual.k, p: +src.manual.p };
   if (/^\d{4}-\d\d-\d\d$/.test(src.lastAdjust)) P.lastAdjust = src.lastAdjust;
   if (!old && okId(src.bg)) P.bg = src.bg;
+  P.water = cleanWaterCfg(src.water);
   P.set = old || !!src.set; P.u = stamp(src.u);
   for (const f of data.foods) if (isObj(f) && okId(f.id) && typeof f.name === "string" && okNum(f.k) && okNum(f.p)) {
     const g = { id: f.id, name: str(f.name), k: f.k, p: f.p, days: old ? (f.daily ? (f.days ? okDays(f.days) : ALL.slice()) : []) : okDays(f.days), u: stamp(f.u) };
@@ -605,7 +940,7 @@ function merge(into, from) {
     if (all) {
       const keep = (list, start) => { const a = list.filter((x) => x.u > all); return [...a, ...copy(start).filter((x) => !a.some((y) => y.id === x.id))]; };
       d.foods = keep(d.foods, DEFAULT_FOODS); d.exercises = keep(d.exercises, DEFAULT_EX);
-      if (d.profile.u <= all) d.profile = { ...DEFAULT_PROFILE };
+      if (d.profile.u <= all) d.profile = copy(DEFAULT_PROFILE);
     }
     if (prog) for (const k of Object.keys(d.days)) if (d.days[k].u <= prog) delete d.days[k];
     d.resetAll = all; d.reset = Math.max(d.reset || 0, from.reset || 0, into.reset || 0);
@@ -741,7 +1076,7 @@ async function doSync() {
 }
 const canon = (d) => JSON.stringify([d.profile, [...d.foods].sort((a, b) => (a.id < b.id ? -1 : 1)), [...d.exercises].sort((a, b) => (a.id < b.id ? -1 : 1)), Object.entries(d.days).sort((a, b) => (a[0] < b[0] ? -1 : 1)), d.reset || 0, d.resetAll || 0], (k, v) => (isObj(v) ? Object.fromEntries(Object.entries(v).sort((a, b) => (a[0] < b[0] ? -1 : 1))) : v));
 /* After a merge, today's saved plan may be out of step with the merged lists. */
-function refreshOnlyIfChanged() { const d = S.days[today()]; if (d && (JSON.stringify(d.wo) !== JSON.stringify(snapEx(today())) || JSON.stringify(d.t) !== JSON.stringify(targets()))) editDay(today()); }
+function refreshOnlyIfChanged() { const d = S.days[today()]; if (d && (JSON.stringify(d.wo) !== JSON.stringify(snapEx(today())) || JSON.stringify(d.t) !== JSON.stringify(targets()) || d.wt !== waterTargetInfo(today()).total)) editDay(today()); }
 async function sync(tapped) {
   if (!GOOGLE_CLIENT_ID || !ready) return;
   if (syncing) { again = true; return; }
@@ -763,7 +1098,7 @@ $("driveOut").onclick = async () => {
 /* ---------- start again ---------- */
 async function reset(all) {
   if (!ready || syncing) return;
-  if (!(await ask(all ? "Reset everything? Your logs, levels, foods, exercises, targets and profile go back to the start, here and in your Drive. This can't be undone." : "Reset progress? All food, workout and weight logs and your level are cleared, here and in your Drive. Your foods, exercises and profile stay. This can't be undone.", "Reset"))) return;
+  if (!(await ask(all ? "Reset everything? Your logs, levels, foods, exercises, targets and profile go back to the start, here and in your Drive. This can't be undone." : "Reset progress? All food, workout, water and weight logs and your level are cleared, here and in your Drive. Your foods, exercises and profile stay. This can't be undone.", "Reset"))) return;
   const now = Date.now(), w = weights();
   if (all) { S = fresh(); S.resetAll = now; } else { if (w.length) S.profile.weight0 = w[w.length - 1][1]; Object.assign(S.profile, { adjust: 0, lastAdjust: null, u: now }); S.days = {}; }
   S.reset = now; meta.seen = 1; meta.lastBackup = 0; meta.firstUse = now;
@@ -791,7 +1126,8 @@ async function start() {
     idb = await openDb();
     acct = (await dbGet("kv", "current")) || "";
     const s = await dbGet("kv", slot("state", acct)), m = await dbGet("kv", slot("meta", acct));
-    if (s) S = { ...fresh(), ...s }; if (m) meta = { ...meta, ...m };
+    if (s) { S = { ...fresh(), ...s }; S.profile.water = cleanWaterCfg(S.profile.water); }
+    if (m) meta = { ...meta, ...m };
   } catch (e) { $("bannerText").textContent = "Your saved data can't be opened. Private mode or a full phone can cause this. Nothing was changed."; return; }
   ready = true; route();
   if (!S.profile.set) setup();
@@ -801,4 +1137,5 @@ async function start() {
 }
 addEventListener("hashchange", route);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { render(); if (token) syncSoon(); } });
+setInterval(() => { if (ready && !document.hidden && here().v === "water" && wTab === "today") drawWater(); }, 60000);
 start();
