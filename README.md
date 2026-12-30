@@ -42,6 +42,9 @@ Upload the changed files over the old ones on GitHub. Keep the same repository n
 
 ## Good to know
 
+- Friends can use the same link. Each person signs in with their own Gmail, and their data goes only into their own Drive.
+- Two people can share one phone: sign out in **Me**, then the other person signs in. Each Gmail's data is kept apart.
+- **Me > Start again** resets your progress, or everything. It also clears the synced copy, but exercise images already in Drive stay there.
 - A Google sign-in lasts about an hour. After that, tap **Sync** when the app shows it. Logging works without it.
 - If the same day is changed on two devices before they sync, the newest change to that day is kept.
 - Adding an exercise to a day you already finished lowers that day's XP until you do it.

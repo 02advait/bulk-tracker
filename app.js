@@ -42,10 +42,14 @@ const DEFAULT_EX = [
   { id: "diamond", name: "Diamond push-up", sec: "warmup", sets: 2, amt: 6, unit: "reps", kg: 0, days: [1, 3, 5], img: null, ord: 2, u: 0 }
 ];
 const DEFAULT_PROFILE = { name: "Player", age: 25, height: 170, weight0: 60, manual: null, adjust: 0, lastAdjust: null, bg: null, set: false, u: 0 };
-const fresh = () => ({ profile: { ...DEFAULT_PROFILE }, foods: copy(DEFAULT_FOODS), exercises: copy(DEFAULT_EX), days: {} });
+const fresh = () => ({ profile: { ...DEFAULT_PROFILE }, foods: copy(DEFAULT_FOODS), exercises: copy(DEFAULT_EX), days: {}, reset: 0, resetAll: 0 });
+const newMeta = () => ({ seen: 1, email: "", lastSync: 0, lastBackup: 0, firstUse: Date.now(), dirty: false });
 let S = fresh();
-let meta = { seen: 1, email: "", lastSync: 0, lastBackup: 0, firstUse: 0, dirty: false };
+let meta = newMeta();
 let ready = false;
+/* Each Gmail has its own data on this device. "" is the data of someone who hasn't signed in. */
+let acct = "";
+const slot = (name, a) => (a ? name + "|" + a : name);
 
 /* ---------- phone storage ---------- */
 let idb = null;
@@ -64,17 +68,31 @@ const chan = "BroadcastChannel" in window ? new BroadcastChannel("bulk-tracker")
 let storeError = false;
 async function persist() {
   try {
-    await tx("kv", "readwrite", (o) => { o.put(copy(S), "state"); o.put({ ...meta }, "meta"); });
-    storeError = false; if (chan) chan.postMessage("changed");
+    await tx("kv", "readwrite", (o) => { o.put(copy(S), slot("state", acct)); o.put({ ...meta }, slot("meta", acct)); o.put(acct, "current"); });
+    storeError = false; if (chan) chan.postMessage(acct);
   } catch (e) { storeError = true; }
   showBanner();
 }
 /* Call after every change the user makes. */
 function commit() { meta.dirty = true; persist(); render(); syncSoon(); }
-if (chan) chan.onmessage = async () => {
+if (chan) chan.onmessage = async (e) => {
   if (!ready) return;
-  try { const s = await dbGet("kv", "state"), m = await dbGet("kv", "meta"); if (s) S = s; if (m) meta = { ...meta, ...m }; render(); } catch (e) {}
+  if (e.data !== acct) { location.reload(); return; } // another tab signed in or out
+  try { const a = acct, s = await dbGet("kv", slot("state", a)), m = await dbGet("kv", slot("meta", a)); if (a !== acct) return; if (s) S = s; if (m) meta = { ...meta, ...m }; render(); } catch (x) {}
 };
+/* Show another person's data. What was open is saved under its own name first. */
+async function useAccount(next) {
+  if (next === acct) return;
+  ready = false; clearTimeout(timer);
+  try {
+    await tx("kv", "readwrite", (o) => { o.put(copy(S), slot("state", acct)); o.put({ ...meta }, slot("meta", acct)); });
+    const s = await dbGet("kv", slot("state", next)), m = await dbGet("kv", slot("meta", next));
+    acct = next; S = s ? { ...fresh(), ...s } : fresh(); meta = { ...newMeta(), ...(m || {}), email: next };
+    for (const id of ["mw", "mh", "ma", "mn", "tk", "tp"]) delete $(id).dataset.typed;
+    for (const n of ["status", "quest", "log", "exercises", "foods", "progress"]) view(n).innerHTML = "";
+  } finally { ready = true; }
+  await persist(); route();
+}
 
 /* ---------- images ---------- */
 const urls = {};
@@ -228,8 +246,8 @@ function closeModal(v) {
   if (backTo && backTo.isConnected) backTo.focus({ preventScroll: true });
   if (d) d(v === true);
 }
-const ask = (text, yes) => new Promise((res) => {
-  openModal(`<div>${esc(text)}</div><div class="grid2"><button data-act="close">Cancel</button><button class="main" data-act="yes">${esc(yes)}</button></div>`, "Confirm");
+const ask = (text, yes, no = "Cancel") => new Promise((res) => {
+  openModal(`<div>${esc(text)}</div><div class="grid2"><button data-act="close">${esc(no)}</button><button class="main" data-act="yes">${esc(yes)}</button></div>`, "Confirm");
   modalDone = res;
 });
 function menu(open) { $("drawer").hidden = !open; $("menuBtn").setAttribute("aria-expanded", String(open)); (open ? $("menuX") : $("menuBtn")).focus({ preventScroll: true }); }
@@ -358,7 +376,7 @@ function drawMe() {
     : meta.lastSync ? (meta.email ? "Signed in as " + meta.email + ". " : "") + "Last synced " + when + (meta.dirty ? ". You have changes waiting to sync." : ". Everything is saved.")
     : "Sign in to keep your data in your own Drive and open it on any phone or browser.";
   $("driveSync").textContent = meta.lastSync ? "Sync now" : "Sign in with Google";
-  $("driveSync").disabled = !GOOGLE_CLIENT_ID || syncing; $("driveOut").disabled = !meta.lastSync || syncing;
+  $("driveSync").disabled = !GOOGLE_CLIENT_ID || syncing; $("driveOut").disabled = !acct || syncing;
 }
 const TITLES = { status: "Status", quest: "Daily quest", log: "Past days", exercises: "Exercises", foods: "Foods", ex: "Add exercise", food: "Add food", progress: "Progress", me: "Me" };
 const LINKS = { status: ["#quest", "Today's quest"], quest: ["#log", "Past days"], log: ["#quest", "‹ Quest"], exercises: ["#quest", "Today"], foods: ["#quest", "Today"], ex: ["#exercises", "‹ Exercises"], food: ["#foods", "‹ Foods"], progress: ["#log", "Past days"], me: ["#status", "Status"] };
@@ -556,7 +574,7 @@ function cleanDay(d) {
 function clean(data) {
   if (!isObj(data) || data.app !== "bulk-tracker" || !isObj(data.profile) || !Array.isArray(data.foods)) throw new Error("That file isn't a Bulk tracker backup.");
   if (![1, 2].includes(data.v)) throw new Error("This data was made by a newer version. Reload the app to update it first.");
-  const old = data.v === 1, out = { profile: { ...DEFAULT_PROFILE }, foods: [], exercises: [], days: {} }, src = data.profile, P = out.profile;
+  const old = data.v === 1, out = { profile: { ...DEFAULT_PROFILE }, foods: [], exercises: [], days: {}, reset: stamp(data.reset), resetAll: stamp(data.resetAll) }, src = data.profile, P = out.profile;
   for (const k of ["age", "height", "weight0"]) if (okNum(src[k]) && src[k] > 0) P[k] = src[k];
   if (Number.isFinite(src.adjust)) P.adjust = src.adjust;
   if (typeof src.name === "string" && src.name) P.name = str(src.name, 30);
@@ -580,6 +598,16 @@ function clean(data) {
 }
 /* Newest change wins, for each day, food and exercise. */
 function merge(into, from) {
+  const all = Math.max(into.resetAll || 0, from.resetAll || 0), prog = Math.max(all, into.reset || 0, from.reset || 0);
+  for (const d of [into, from]) {
+    if (all) {
+      const keep = (list, start) => { const a = list.filter((x) => x.u > all); return [...a, ...copy(start).filter((x) => !a.some((y) => y.id === x.id))]; };
+      d.foods = keep(d.foods, DEFAULT_FOODS); d.exercises = keep(d.exercises, DEFAULT_EX);
+      if (d.profile.u <= all) d.profile = { ...DEFAULT_PROFILE };
+    }
+    if (prog) for (const k of Object.keys(d.days)) if (d.days[k].u <= prog) delete d.days[k];
+    d.resetAll = all; d.reset = Math.max(d.reset || 0, from.reset || 0, into.reset || 0);
+  }
   const byId = (a, b) => { for (const x of b) { const i = a.findIndex((y) => y.id === x.id); if (i < 0) a.push(x); else if (x.u > a[i].u) a[i] = x; } };
   if (from.profile.u > into.profile.u) into.profile = from.profile;
   byId(into.foods, from.foods); byId(into.exercises, from.exercises);
@@ -609,9 +637,10 @@ async function restore(file) {
     const d = clean(raw), n = Object.keys(d.days).length;
     if (!(await ask("Restore " + n + " day(s)? Days with the same date, matching foods and exercises, and your settings will be replaced.", "Restore"))) return;
     if (isObj(raw.media)) for (const [id, u] of Object.entries(raw.media)) { const b = okId(id) && typeof u === "string" && fromData(u); if (b) await dbSet("media", id, b); }
-    const now = Date.now(); d.profile.u = now; d.profile.set = true;
+    const now = Date.now(); d.reset = d.resetAll = 0; d.profile.u = now; d.profile.set = true;
     for (const x of [...d.foods, ...d.exercises, ...Object.values(d.days)]) x.u = now;
     if (!d.profile.bg) d.profile.bg = S.profile.bg;
+    S.reset = Math.min(S.reset || 0, now - 1); S.resetAll = Math.min(S.resetAll || 0, now - 1);
     for (const k of Object.keys(d.days)) if (S.days[k] && S.days[k].u >= now) S.days[k].u = now - 1;
     for (const x of [S.profile, ...S.foods, ...S.exercises]) if (x.u >= now) x.u = now - 1;
     merge(S, d); refreshToday(); meta.seen = levelInfo().level; closeModal(); commit(); say("Restored " + n + " day(s).");
@@ -622,18 +651,18 @@ $("import").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""
 /* ---------- Google Drive ---------- */
 const SCOPE = "https://www.googleapis.com/auth/drive.file", API = "https://www.googleapis.com/drive/v3/files", UP = "https://www.googleapis.com/upload/drive/v3/files";
 const FOLDER = "Bulk Tracker", DATA = "bulk-tracker-data.json", FOLDER_TYPE = "application/vnd.google-apps.folder";
-let token = "", tokenEnd = 0, syncing = false, again = false, syncFail = "", timer = 0, gisLoad = null;
+let token = "", tokenEnd = 0, tokenFor = "", syncing = false, again = false, syncFail = "", timer = 0, gisLoad = null;
 const loadGis = () => gisLoad || (gisLoad = new Promise((res, rej) => {
   const s = document.createElement("script"); s.src = "https://accounts.google.com/gsi/client"; s.async = true;
   s.onload = () => res(); s.onerror = () => { gisLoad = null; s.remove(); rej(new Error("Google couldn't be reached. Check your internet.")); };
   document.head.append(s);
 }));
 async function signIn() {
-  if (token && Date.now() < tokenEnd) return;
-  await loadGis();
+  if (token && Date.now() < tokenEnd && tokenFor === acct) return;
+  token = ""; await loadGis();
   await new Promise((res, rej) => {
     const c = google.accounts.oauth2.initTokenClient({
-      client_id: GOOGLE_CLIENT_ID, scope: SCOPE, ...(meta.email ? { login_hint: meta.email } : {}),
+      client_id: GOOGLE_CLIENT_ID, scope: SCOPE, ...(acct ? { login_hint: acct } : {}),
       callback: (r) => {
         if (r.error) return rej(new Error("Google sign-in didn't finish (" + r.error + ")."));
         if (!google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) return rej(new Error("Drive access wasn't allowed. Sign in again and tick the Drive box."));
@@ -641,8 +670,20 @@ async function signIn() {
       },
       error_callback: (e) => rej(new Error(e && e.type === "popup_failed_to_open" ? "Your browser blocked the Google window. Allow pop-ups for this page." : "Google sign-in was closed."))
     });
-    c.requestAccessToken({ prompt: "" });
+    c.requestAccessToken({ prompt: acct ? "" : "select_account" });
   });
+  const who = String(((await (await api("https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)")).json()).user || {}).emailAddress || "").toLowerCase();
+  if (!who) { token = ""; throw new Error("Google didn't say which account this is. Try again."); }
+  if (who !== acct) {
+    const mine = !acct && S.profile.set ? copy(S) : null;
+    const add = mine ? await ask("Is the data on this phone yours? If yes, it is added to " + who + ".", "Yes, add it", "No, keep separate") : false;
+    await useAccount(who);
+    if (add) {
+      merge(S, mine); refreshOnlyIfChanged(); meta.dirty = true; meta.seen = Math.max(meta.seen, levelInfo().level); await persist();
+      await tx("kv", "readwrite", (o) => { o.delete("state"); o.delete("meta"); });
+    }
+  }
+  tokenFor = who;
 }
 async function api(url, opt = {}) {
   let r;
@@ -693,19 +734,18 @@ async function doSync() {
       else await upload(DATA, folder, blob);
     }
   } catch (e) { meta.dirty = true; throw e; }
-  if (!meta.email) { try { meta.email = (await (await api("https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)")).json()).user.emailAddress || ""; } catch (e) {} }
   meta.lastSync = Date.now();
   if (levelInfo().level > before) meta.seen = Math.max(meta.seen, levelInfo().level);
 }
-const canon = (d) => JSON.stringify([d.profile, [...d.foods].sort((a, b) => (a.id < b.id ? -1 : 1)), [...d.exercises].sort((a, b) => (a.id < b.id ? -1 : 1)), Object.entries(d.days).sort((a, b) => (a[0] < b[0] ? -1 : 1))], (k, v) => (isObj(v) ? Object.fromEntries(Object.entries(v).sort((a, b) => (a[0] < b[0] ? -1 : 1))) : v));
+const canon = (d) => JSON.stringify([d.profile, [...d.foods].sort((a, b) => (a.id < b.id ? -1 : 1)), [...d.exercises].sort((a, b) => (a.id < b.id ? -1 : 1)), Object.entries(d.days).sort((a, b) => (a[0] < b[0] ? -1 : 1)), d.reset || 0, d.resetAll || 0], (k, v) => (isObj(v) ? Object.fromEntries(Object.entries(v).sort((a, b) => (a[0] < b[0] ? -1 : 1))) : v));
 /* After a merge, today's saved plan may be out of step with the merged lists. */
 function refreshOnlyIfChanged() { const d = S.days[today()]; if (d && (JSON.stringify(d.wo) !== JSON.stringify(snapEx(today())) || JSON.stringify(d.t) !== JSON.stringify(targets()))) editDay(today()); }
 async function sync(tapped) {
   if (!GOOGLE_CLIENT_ID || !ready) return;
   if (syncing) { again = true; return; }
-  if (!tapped && !(token && Date.now() < tokenEnd)) { token = ""; showBanner(); return; }
+  if (!tapped && !(token && Date.now() < tokenEnd && tokenFor === acct)) { token = ""; showBanner(); return; }
   syncing = true; again = false; syncFail = ""; if (tapped) $("driveMsg").textContent = "Syncing with Google Drive…"; render();
-  try { await signIn(); await doSync(); $("driveMsg").textContent = "Synced."; if (!S.profile.set) { if (Object.keys(S.days).length) S.profile.set = true; } if (S.profile.set && !$("modal").hidden && $("setup")) closeModal(); else if ($("setupMsg")) $("setupMsg").textContent = "No earlier data in this Drive. Fill in the form to start."; }
+  try { await signIn(); await doSync(); $("driveMsg").textContent = "Synced."; if (!S.profile.set) { if (Object.keys(S.days).length) S.profile.set = true; } if (S.profile.set && !$("modal").hidden && $("setup")) closeModal(); else if ($("setupMsg")) $("setupMsg").textContent = "Signed in. No earlier data in this Drive, so fill in the form to start."; else if (!S.profile.set && $("modal").hidden) setup(); }
   catch (e) { syncFail = e.message || "Sync didn't work."; $("driveMsg").textContent = syncFail; if ($("setupMsg")) $("setupMsg").textContent = syncFail; }
   syncing = false; await persist(); render();
   if (again || (meta.dirty && !syncFail)) syncSoon();
@@ -713,9 +753,21 @@ async function sync(tapped) {
 function syncSoon() { if (!GOOGLE_CLIENT_ID) return; clearTimeout(timer); timer = setTimeout(() => sync(false), 2500); }
 $("driveSync").onclick = () => sync(true);
 $("driveOut").onclick = async () => {
-  if (!(await ask(meta.dirty ? "Some changes haven't synced yet. Sign out anyway? They stay on this device." : "Sign out? Your data stays on this device and in Drive.", "Sign out"))) return;
-  token = ""; tokenEnd = 0; syncFail = ""; meta.lastSync = 0; meta.email = ""; await persist(); render(); $("driveMsg").textContent = "Signed out.";
+  if (!(await ask(meta.dirty ? "Some changes haven't synced yet. They stay on this phone and sync when you sign in again. Sign out?" : "Sign out? Your data is in your Drive and comes back when you sign in again.", "Sign out"))) return;
+  token = tokenFor = ""; tokenEnd = 0; syncFail = ""; $("driveMsg").textContent = "";
+  try { await useAccount(""); } catch (e) { $("driveMsg").textContent = "Couldn't sign out. Try again."; return; }
+  location.hash = "status"; if (!S.profile.set) setup();
 };
+/* ---------- start again ---------- */
+async function reset(all) {
+  if (!ready || syncing) return;
+  if (!(await ask(all ? "Reset everything? Your logs, levels, foods, exercises, targets and profile go back to the start, here and in your Drive. This can't be undone." : "Reset progress? All food, workout and weight logs and your level are cleared, here and in your Drive. Your foods, exercises and profile stay. This can't be undone.", "Reset"))) return;
+  const now = Date.now(), w = weights();
+  if (all) { S = fresh(); S.resetAll = now; } else { if (w.length) S.profile.weight0 = w[w.length - 1][1]; Object.assign(S.profile, { adjust: 0, lastAdjust: null, u: now }); S.days = {}; }
+  S.reset = now; meta.seen = 1; meta.lastBackup = 0; meta.firstUse = now;
+  clearTyped("mw", "mh", "ma", "mn", "tk", "tp"); commit(); location.hash = "status"; if (all) setup();
+}
+if ($("resetRun")) { $("resetRun").onclick = () => reset(false); $("resetAll").onclick = () => reset(true); }
 addEventListener("online", () => syncSoon());
 
 /* ---------- first use ---------- */
@@ -734,10 +786,10 @@ async function start() {
   route();
   try {
     idb = await openDb();
-    const s = await dbGet("kv", "state"), m = await dbGet("kv", "meta");
-    if (s) S = s; if (m) meta = { ...meta, ...m };
+    acct = (await dbGet("kv", "current")) || "";
+    const s = await dbGet("kv", slot("state", acct)), m = await dbGet("kv", slot("meta", acct));
+    if (s) S = { ...fresh(), ...s }; if (m) meta = { ...meta, ...m };
   } catch (e) { $("bannerText").textContent = "Your saved data can't be opened. Private mode or a full phone can cause this. Nothing was changed."; return; }
-  if (!meta.firstUse) meta.firstUse = Date.now();
   ready = true; route();
   if (!S.profile.set) setup();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
