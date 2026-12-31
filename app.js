@@ -1120,7 +1120,7 @@ function setup() {
   $("setupFile").onchange = async (e) => { const f = e.target.files[0]; if (!f) return; await restore(f); if (!S.profile.set) { const t = $("backupMsg").textContent; setup(); $("setupMsg").textContent = t; } };
 }
 async function start() {
-  for (const el of document.querySelectorAll(".ver")) el.textContent = "Version " + APP_VERSION + " · " + APP_DATE;
+  for (const el of document.querySelectorAll("#drawerVer")) el.textContent = "Version " + APP_VERSION + " · " + APP_DATE;
   route();
   try {
     idb = await openDb();
