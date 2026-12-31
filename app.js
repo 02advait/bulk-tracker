@@ -482,7 +482,7 @@ function drawQuest() {
   put("quest", head + body);
 }
 
-/* ---------- Water view (v1.5) ---------- */
+/* ---------- Water view (v1.6) ---------- */
 function drawWater() {
   const k = today(), day = S.days[k], C = wCfg(), info = waterTargetInfo(k);
   const ml = waterTotal(day), ratio = info.total > 0 ? ml / info.total : 0, p = pct(ratio), done = ml >= info.total && info.total > 0;
