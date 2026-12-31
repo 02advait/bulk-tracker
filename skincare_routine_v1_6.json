@@ -1,0 +1,99 @@
+{
+  "version": "1.6",
+  "module": "skin_care",
+  "profile": {
+    "skin_type": "oily_acne_prone",
+    "concerns": [
+      "acne",
+      "facial_tan",
+      "arm_tan",
+      "heavy_sun_dust"
+    ],
+    "exclusions": [
+      "Smart and Handsome Bright Charge Face Cream (face)"
+    ]
+  },
+  "items": [
+    {
+      "id": "am_cleanser",
+      "slot": "AM",
+      "order": 1,
+      "product_name": "Re'equil Oil Control Face Wash (150 ml)",
+      "schedule": "daily",
+      "how_to_use": "Massage onto damp skin for 30-60 seconds, rinse, pat dry.",
+      "done_today": false
+    },
+    {
+      "id": "am_vit_c",
+      "slot": "AM",
+      "order": 2,
+      "product_name": "Minimalist Vitamin C 16% + E + Ferulic",
+      "schedule": "daily",
+      "how_to_use": "Press 2-3 drops onto dry face; let absorb for ~1 minute.",
+      "done_today": false
+    },
+    {
+      "id": "am_face_spf",
+      "slot": "AM",
+      "order": 3,
+      "product_name": "Minimalist SPF 60 PA++++ Sunscreen",
+      "schedule": "daily",
+      "how_to_use": "Apply 2 fingers' worth on face and neck 15 min before sun (skip extra moisturizer if humid).",
+      "done_today": false
+    },
+    {
+      "id": "am_body_spf",
+      "slot": "AM",
+      "order": 4,
+      "product_name": "SunScoop 5% Niacinamide Daily Moisture Sunscreen Body Lotion (200 ml)",
+      "schedule": "daily",
+      "how_to_use": "Coat exposed forearms and backs of hands; wait 2-3 minutes to dry down.",
+      "done_today": false
+    },
+    {
+      "id": "am_upf_layer",
+      "slot": "AM",
+      "order": 5,
+      "product_name": "UPF 50+ Full-Sleeve Base Top / Sleeves",
+      "schedule": "daily",
+      "how_to_use": "Pull on after lotion dries; keep zipped or aligned at the cuffs.",
+      "done_today": false
+    },
+    {
+      "id": "midday_shield",
+      "slot": "MIDDAY",
+      "order": 1,
+      "product_name": "Transit Shield (UPF 50+ Coverage)",
+      "schedule": "daily",
+      "how_to_use": "Keep full-sleeve UPF 50+ coverage on; rinse with water if heavy dust/sweat builds up before reapplying SPF.",
+      "done_today": false
+    },
+    {
+      "id": "pm_cleanser",
+      "slot": "PM",
+      "order": 1,
+      "product_name": "Re'equil Oil Control Face Wash (150 ml)",
+      "schedule": "daily",
+      "how_to_use": "Wash thoroughly to lift dust, sweat, and SPF 60.",
+      "done_today": false
+    },
+    {
+      "id": "pm_bha",
+      "slot": "PM",
+      "order": 2,
+      "product_name": "Minimalist Salicylic Acid 2% Serum",
+      "schedule": "MWFSun",
+      "how_to_use": "Apply a thin layer on dry skin on Mon/Wed/Fri/Sun only; skip on freshly shaved areas.",
+      "done_today": false
+    },
+    {
+      "id": "pm_moisturizer",
+      "slot": "PM",
+      "order": 3,
+      "product_name": "Minimalist Vitamin B5 10% Moisturizer",
+      "schedule": "daily",
+      "how_to_use": "Smooth a pea-sized amount over damp skin to seal hydration.",
+      "done_today": false
+    }
+  ]
+}
