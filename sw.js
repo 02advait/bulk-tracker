@@ -1,8 +1,23 @@
 "use strict";
 // Newest files when online, saved copy when offline or slow. Your data is not kept here.
-const CACHE = "bulk-shell-2";
-const FILES = ["./", "index.html", "style.css", "app.js", "config.js", "manifest.webmanifest", "icon-192.png", "icon-512.png",
-  "barlow-400.woff2", "barlow-500.woff2", "barlow-600.woff2", "rajdhani-600.woff2", "rajdhani-700.woff2"];
+const CACHE = "bulk-shell-3";
+const FILES = [
+  "./",
+  "index.html",
+  "style.css",
+  "app.js",
+  "config.js",
+  "skincare.js",
+  "skincare_routine_v1_6.json",
+  "manifest.webmanifest",
+  "icon-192.png",
+  "icon-512.png",
+  "barlow-400.woff2",
+  "barlow-500.woff2",
+  "barlow-600.woff2",
+  "rajdhani-600.woff2",
+  "rajdhani-700.woff2"
+];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "no-cache" })))).then(() => self.skipWaiting()));
 });

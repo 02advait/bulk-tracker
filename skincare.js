@@ -1,21 +1,7 @@
-import React, { useEffect, useMemo, useState } from "react";
-
-export type Slot = "AM" | "MIDDAY" | "PM";
-export type Schedule = "daily" | "MWFSun";
-
-export interface SkincareStep {
-  id: string;
-  slot: Slot;
-  order: number;
-  product_name: string;
-  schedule: Schedule;
-  how_to_use: string;
-  done_today: boolean;
-}
-
 const STORAGE_KEY = "bulk_tracker_v1_6_skincare";
+const MWF_SUN = new Set([0, 1, 3, 5]); // Sun, Mon, Wed, Fri
 
-export const DEFAULT_SKINCARE_STEPS: SkincareStep[] = [
+const FALLBACK_ITEMS = [
   {
     id: "am_cleanser",
     slot: "AM",
@@ -23,7 +9,7 @@ export const DEFAULT_SKINCARE_STEPS: SkincareStep[] = [
     product_name: "Re'equil Oil Control Face Wash (150 ml)",
     schedule: "daily",
     how_to_use: "Massage onto damp skin for 30-60 seconds, rinse, pat dry.",
-    done_today: false,
+    done_today: false
   },
   {
     id: "am_vit_c",
@@ -32,7 +18,7 @@ export const DEFAULT_SKINCARE_STEPS: SkincareStep[] = [
     product_name: "Minimalist Vitamin C 16% + E + Ferulic",
     schedule: "daily",
     how_to_use: "Press 2-3 drops onto dry face; let absorb for ~1 minute.",
-    done_today: false,
+    done_today: false
   },
   {
     id: "am_face_spf",
@@ -41,7 +27,7 @@ export const DEFAULT_SKINCARE_STEPS: SkincareStep[] = [
     product_name: "Minimalist SPF 60 PA++++ Sunscreen",
     schedule: "daily",
     how_to_use: "Apply 2 fingers' worth on face and neck 15 min before sun (skip extra moisturizer if humid).",
-    done_today: false,
+    done_today: false
   },
   {
     id: "am_body_spf",
@@ -50,7 +36,7 @@ export const DEFAULT_SKINCARE_STEPS: SkincareStep[] = [
     product_name: "SunScoop 5% Niacinamide Daily Moisture Sunscreen Body Lotion (200 ml)",
     schedule: "daily",
     how_to_use: "Coat exposed forearms and backs of hands; wait 2-3 minutes to dry down.",
-    done_today: false,
+    done_today: false
   },
   {
     id: "am_upf_layer",
@@ -59,7 +45,7 @@ export const DEFAULT_SKINCARE_STEPS: SkincareStep[] = [
     product_name: "UPF 50+ Full-Sleeve Base Top / Sleeves",
     schedule: "daily",
     how_to_use: "Pull on after lotion dries; keep zipped or aligned at the cuffs.",
-    done_today: false,
+    done_today: false
   },
   {
     id: "midday_shield",
@@ -68,7 +54,7 @@ export const DEFAULT_SKINCARE_STEPS: SkincareStep[] = [
     product_name: "Transit Shield (UPF 50+ Coverage)",
     schedule: "daily",
     how_to_use: "Keep full-sleeve UPF 50+ coverage on; rinse with water if heavy dust/sweat builds up before reapplying SPF.",
-    done_today: false,
+    done_today: false
   },
   {
     id: "pm_cleanser",
@@ -77,7 +63,7 @@ export const DEFAULT_SKINCARE_STEPS: SkincareStep[] = [
     product_name: "Re'equil Oil Control Face Wash (150 ml)",
     schedule: "daily",
     how_to_use: "Wash thoroughly to lift dust, sweat, and SPF 60.",
-    done_today: false,
+    done_today: false
   },
   {
     id: "pm_bha",
@@ -86,7 +72,7 @@ export const DEFAULT_SKINCARE_STEPS: SkincareStep[] = [
     product_name: "Minimalist Salicylic Acid 2% Serum",
     schedule: "MWFSun",
     how_to_use: "Apply a thin layer on dry skin on Mon/Wed/Fri/Sun only; skip on freshly shaved areas.",
-    done_today: false,
+    done_today: false
   },
   {
     id: "pm_moisturizer",
@@ -95,133 +81,94 @@ export const DEFAULT_SKINCARE_STEPS: SkincareStep[] = [
     product_name: "Minimalist Vitamin B5 10% Moisturizer",
     schedule: "daily",
     how_to_use: "Smooth a pea-sized amount over damp skin to seal hydration.",
-    done_today: false,
-  },
+    done_today: false
+  }
 ];
 
-export function isScheduledToday(schedule: Schedule, date = new Date()): boolean {
-  if (schedule === "daily") return true;
-  const day = date.getDay(); // 0=Sun, 1=Mon, 3=Wed, 5=Fri
-  return day === 0 || day === 1 || day === 3 || day === 5;
+function isScheduledToday(schedule) {
+  return schedule === "daily" ? true : MWF_SUN.has(new Date().getDay());
 }
 
-export const SkincareTrackerModule: React.FC = () => {
-  const [steps, setSteps] = useState<SkincareStep[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      return saved ? (JSON.parse(saved) as SkincareStep[]) : DEFAULT_SKINCARE_STEPS;
-    } catch {
-      return DEFAULT_SKINCARE_STEPS;
+export async function initSkincareTracker(containerId = "skincare-module") {
+  const root = document.getElementById(containerId);
+  if (!root) return;
+
+  let items = FALLBACK_ITEMS;
+  try {
+    const res = await fetch("./skincare_routine_v1_6.json", { cache: "no-store" });
+    if (res.ok) {
+      const config = await res.json();
+      if (Array.isArray(config.items) && config.items.length) items = config.items;
     }
-  });
-  const [openInfoId, setOpenInfoId] = useState<string | null>(null);
+  } catch {}
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(steps));
-    } catch {
-      // ignore storage errors
-    }
-  }, [steps]);
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); } catch {}
 
-  const activeSteps = useMemo(
-    () => steps.filter((s) => isScheduledToday(s.schedule)),
-    [steps]
-  );
+  const steps = items.map((s) => ({
+    ...s,
+    done_today: Boolean(saved[s.id] ?? s.done_today),
+  }));
 
-  const completedCount = activeSteps.filter((s) => s.done_today).length;
-
-  const toggleDone = (id: string) => {
-    setSteps((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, done_today: !s.done_today } : s))
-    );
+  const persist = () => {
+    const map = Object.fromEntries(steps.map((s) => [s.id, s.done_today]));
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(map)); } catch {}
   };
 
-  const resetDay = () => {
-    setSteps((prev) => prev.map((s) => ({ ...s, done_today: false })));
-  };
+  const render = () => {
+    const active = steps.filter((s) => isScheduledToday(s.schedule));
+    const doneCount = active.filter((s) => s.done_today).length;
 
-  const slots: Slot[] = ["AM", "MIDDAY", "PM"];
-
-  return (
-    <section className="space-y-4 rounded-xl border border-neutral-800 bg-neutral-950 p-4 text-neutral-100">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-lg font-semibold">Bulk Tracker v1.6 — Skin Care</h2>
-          <p className="text-xs text-neutral-400">
-            {completedCount} / {activeSteps.length} scheduled steps done today
-          </p>
+    root.innerHTML = `
+      <div class="skincare-card">
+        <div class="skincare-head">
+          <h3>Skin Care (v1.6)</h3>
+          <span>${doneCount}/${active.length}</span>
+          <button type="button" data-reset>Reset</button>
         </div>
-        <button
-          type="button"
-          onClick={resetDay}
-          className="rounded-lg border border-neutral-700 px-3 py-1 text-xs hover:bg-neutral-800"
-        >
-          Reset Day
-        </button>
+        ${["AM", "MIDDAY", "PM"].map((slot) => {
+          const slotItems = active.filter((s) => s.slot === slot).sort((a, b) => a.order - b.order);
+          return `
+            <div class="skincare-slot">
+              <h4>${slot}</h4>
+              ${slotItems.map((s) => `
+                <div class="skincare-row">
+                  <button type="button" data-toggle="${s.id}">${s.done_today ? "✓" : "○"} ${s.product_name}</button>
+                  <button type="button" data-info="${s.id}" aria-label="How to use">i</button>
+                  <p class="skincare-tip" data-tip="${s.id}" hidden>${s.how_to_use}</p>
+                </div>
+              `).join("")}
+            </div>
+          `;
+        }).join("")}
       </div>
+    `;
 
-      {slots.map((slot) => {
-        const slotSteps = activeSteps
-          .filter((s) => s.slot === slot)
-          .sort((a, b) => a.order - b.order);
+    root.querySelector("[data-reset]")?.addEventListener("click", () => {
+      steps.forEach((s) => (s.done_today = false));
+      persist();
+      render();
+    });
 
-        return (
-          <div key={slot} className="space-y-2">
-            <h3 className="text-xs font-semibold tracking-wider text-neutral-400 uppercase">
-              {slot}
-            </h3>
-            <ul className="space-y-1.5">
-              {slotSteps.map((step) => (
-                <li
-                  key={step.id}
-                  className="rounded-lg border border-neutral-800 bg-neutral-900/70 p-2.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => toggleDone(step.id)}
-                      className="flex flex-1 items-center gap-2.5 text-left"
-                    >
-                      <span
-                        className={`flex h-5 w-5 items-center justify-center rounded border text-xs ${
-                          step.done_today
-                            ? "border-emerald-500 bg-emerald-500 text-neutral-950"
-                            : "border-neutral-600"
-                        }`}
-                      >
-                        {step.done_today ? "✓" : ""}
-                      </span>
-                      <span
-                        className={`text-sm ${
-                          step.done_today ? "line-through text-neutral-500" : ""
-                        }`}
-                      >
-                        {step.product_name}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`How to use ${step.product_name}`}
-                      onClick={() =>
-                        setOpenInfoId((cur) => (cur === step.id ? null : step.id))
-                      }
-                      className="rounded px-2 py-0.5 text-xs text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
-                    >
-                      i
-                    </button>
-                  </div>
-                  {openInfoId === step.id && (
-                    <p className="mt-2 border-t border-neutral-800 pt-2 text-xs text-neutral-300">
-                      {step.how_to_use}
-                    </p>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
-        );
-      })}
-    </section>
-  );
-};
+    root.querySelectorAll("[data-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const step = steps.find((s) => s.id === btn.dataset.toggle);
+        if (!step) return;
+        step.done_today = !step.done_today;
+        persist();
+        render();
+      });
+    });
+
+    root.querySelectorAll("[data-info]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tip = root.querySelector(`[data-tip="${btn.dataset.info}"]`);
+        if (tip) tip.hidden = !tip.hidden;
+      });
+    });
+  };
+
+  render();
+}
+
+document.addEventListener("DOMContentLoaded", () => initSkincareTracker());
