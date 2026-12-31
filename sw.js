@@ -1,6 +1,6 @@
 "use strict";
 // Newest files when online, saved copy when offline or slow. Your data is not kept here.
-const CACHE = "bulk-shell-3";
+const CACHE = "bulk-shell-6";
 const FILES = [
   "./",
   "index.html",

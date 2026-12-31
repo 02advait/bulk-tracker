@@ -1,3 +1,4 @@
+const APP_VERSION = "1.6.2";
 const STORAGE_KEY = "bulk_tracker_v1_6_skincare";
 const MWF_SUN = new Set([0, 1, 3, 5]); // Sun, Mon, Wed, Fri
 const SLOTS = ["AM", "MIDDAY", "PM"];
@@ -133,66 +134,92 @@ export async function initSkincareTracker(containerId = "skincare-module") {
     const pct = active.length ? Math.round((doneCount / active.length) * 100) : 0;
     const visibleSlots = activeFilter === "ALL" ? SLOTS : [activeFilter];
 
-    root.innerHTML = `
-      <div class="panel">
-        <div class="row">
-          <div>
-            <div class="mute caps">Skin Care v1.6</div>
-            <div class="big">${doneCount} <span class="mute">/ ${active.length}</span></div>
+    const heroExists = Boolean(root.querySelector("[data-skincare-hero]"));
+
+    if (!heroExists) {
+      root.innerHTML = `
+        <div class="panel w-hero" data-skincare-hero>
+          <div class="w-wave-wrap" aria-hidden="true">
+            <div class="w-fill" data-skincare-fill style="height:${pct}%"></div>
+            <div class="w-wave"></div>
+            <div class="w-wave w2"></div>
           </div>
-          <button type="button" class="small dim" data-reset>Reset</button>
-        </div>
-        <div class="bar water"><i style="width:${pct}%"></i></div>
-        <div class="grid4">
-          ${["ALL", ...SLOTS].map((tab) => `
-            <button type="button" class="small" data-tab="${tab}" aria-pressed="${activeFilter === tab}">${tab}</button>
-          `).join("")}
-        </div>
-      </div>
-      ${visibleSlots.map((slot) => {
-        const slotSteps = active.filter((s) => s.slot === slot).sort((a, b) => a.order - b.order);
-        const slotDone = slotSteps.filter((s) => s.done_today).length;
-        return `
-          <div class="panel list">
-            <div class="item">
-              <div class="grow">
-                <h3 class="caps">${slot}</h3>
-                <span class="mute">${slotDone}/${slotSteps.length} complete</span>
-              </div>
+          <div class="row">
+            <div>
+              <div class="mute caps">Skin Care v${APP_VERSION}</div>
+              <div class="big" data-skincare-count>${doneCount} <span class="mute">/ ${active.length}</span></div>
             </div>
-            ${slotSteps.map((s) => {
-              const tipOpen = openTips.has(s.id);
-              return `
-                <div class="item wrap">
-                  <button type="button" class="step" data-toggle="${s.id}" aria-pressed="${s.done_today}" aria-label="Toggle ${escapeHtml(s.product_name)}">${s.done_today ? "✓" : "○"}</button>
-                  <div class="grow">
-                    <strong>${escapeHtml(s.product_name)}</strong>
-                    <span class="mute">${s.schedule === "daily" ? "Daily" : "Mon / Wed / Fri / Sun"}</span>
-                  </div>
-                  <button type="button" class="icon dim" data-info="${s.id}" aria-expanded="${tipOpen}" aria-label="How to use ${escapeHtml(s.product_name)}">i</button>
-                  ${tipOpen ? `<div class="mute" style="flex-basis:100%;padding:8px 10px;background:var(--well);border-left:2px solid var(--accent)">${escapeHtml(s.how_to_use)}</div>` : ""}
-                </div>
-              `;
-            }).join("")}
+            <button type="button" class="small dim" data-reset>Reset</button>
           </div>
-        `;
-      }).join("")}
-    `;
+          <div class="bar water"><i data-skincare-bar style="width:${pct}%"></i></div>
+          <div class="grid4">
+            ${["ALL", ...SLOTS].map((tab) => `
+              <button type="button" class="small" data-tab="${tab}" aria-pressed="${activeFilter === tab}">${tab}</button>
+            `).join("")}
+          </div>
+        </div>
+        <div data-skincare-lists></div>
+      `;
 
-    root.querySelector("[data-reset]")?.addEventListener("click", () => {
-      steps.forEach((s) => (s.done_today = false));
-      persist();
-      render();
-    });
-
-    root.querySelectorAll("[data-tab]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        activeFilter = btn.dataset.tab;
+      root.querySelector("[data-reset]")?.addEventListener("click", () => {
+        steps.forEach((s) => (s.done_today = false));
+        persist();
         render();
       });
-    });
 
-    root.querySelectorAll("[data-toggle]").forEach((btn) => {
+      root.querySelectorAll("[data-tab]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          activeFilter = btn.dataset.tab;
+          render();
+        });
+      });
+    } else {
+      const countEl = root.querySelector("[data-skincare-count]");
+      const fillEl = root.querySelector("[data-skincare-fill]");
+      const barEl = root.querySelector("[data-skincare-bar]");
+      if (countEl) countEl.innerHTML = `${doneCount} <span class="mute">/ ${active.length}</span>`;
+      requestAnimationFrame(() => {
+        if (fillEl) fillEl.style.height = `${pct}%`;
+        if (barEl) barEl.style.width = `${pct}%`;
+      });
+      root.querySelectorAll("[data-tab]").forEach((btn) => {
+        btn.setAttribute("aria-pressed", String(btn.dataset.tab === activeFilter));
+      });
+    }
+
+    const listsEl = root.querySelector("[data-skincare-lists]");
+    if (!listsEl) return;
+
+    listsEl.innerHTML = visibleSlots.map((slot) => {
+      const slotSteps = active.filter((s) => s.slot === slot).sort((a, b) => a.order - b.order);
+      const slotDone = slotSteps.filter((s) => s.done_today).length;
+      return `
+        <div class="panel list" style="margin-top:14px">
+          <div class="item">
+            <div class="grow">
+              <h3 class="caps">${slot}</h3>
+              <span class="mute">${slotDone}/${slotSteps.length} complete</span>
+            </div>
+          </div>
+          ${slotSteps.map((s) => {
+            const tipOpen = openTips.has(s.id);
+            return `
+              <div class="item wrap">
+                <button type="button" class="step" data-toggle="${s.id}" aria-pressed="${s.done_today}" aria-label="Toggle ${escapeHtml(s.product_name)}">${s.done_today ? "✓" : "○"}</button>
+                <div class="grow">
+                  <strong>${escapeHtml(s.product_name)}</strong>
+                  <span class="mute">${s.schedule === "daily" ? "Daily" : "Mon / Wed / Fri / Sun"}</span>
+                </div>
+                <button type="button" class="icon dim" data-info="${s.id}" aria-expanded="${tipOpen}" aria-label="How to use ${escapeHtml(s.product_name)}">i</button>
+                ${tipOpen ? `<div class="mute" style="flex-basis:100%;padding:8px 10px;background:var(--well);border-left:2px solid var(--accent)">${escapeHtml(s.how_to_use)}</div>` : ""}
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+    }).join("");
+
+    listsEl.querySelectorAll("[data-toggle]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const step = steps.find((s) => s.id === btn.dataset.toggle);
         if (!step) return;
@@ -202,7 +229,7 @@ export async function initSkincareTracker(containerId = "skincare-module") {
       });
     });
 
-    root.querySelectorAll("[data-info]").forEach((btn) => {
+    listsEl.querySelectorAll("[data-info]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const id = btn.dataset.info;
         if (openTips.has(id)) openTips.delete(id);
