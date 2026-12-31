@@ -1,4 +1,4 @@
-const APP_VERSION = "1.6.2";
+const APP_VERSION = typeof globalThis.APP_VERSION === "string" ? globalThis.APP_VERSION : "v1.6.2";
 const STORAGE_KEY = "bulk_tracker_v1_6_skincare";
 const MWF_SUN = new Set([0, 1, 3, 5]); // Sun, Mon, Wed, Fri
 const SLOTS = ["AM", "MIDDAY", "PM"];
@@ -146,7 +146,7 @@ export async function initSkincareTracker(containerId = "skincare-module") {
           </div>
           <div class="row">
             <div>
-              <div class="mute caps">Skin Care v${APP_VERSION}</div>
+              <div class="mute caps">Skin Care</div>
               <div class="big" data-skincare-count>${doneCount} <span class="mute">/ ${active.length}</span></div>
             </div>
             <button type="button" class="small dim" data-reset>Reset</button>

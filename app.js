@@ -1,7 +1,7 @@
 "use strict";
 /* Bulk tracker. Data lives on this device (IndexedDB) and, once you sign in, in your own Google Drive. */
 /* Raise this with every update. It shows in the menu and at the bottom of Me. */
-const APP_VERSION = "1.5", APP_DATE = "30 Dec 2026";
+const APP_DATE = "30 Dec 2026"
 const $ = (id) => document.getElementById(id);
 const view = (n) => document.querySelector(`section[data-view="${n}"]`);
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -691,8 +691,8 @@ function drawMe() {
   $("driveSync").textContent = meta.lastSync ? "Sync now" : "Sign in with Google";
   $("driveSync").disabled = !GOOGLE_CLIENT_ID || syncing; $("driveOut").disabled = !acct || syncing;
 }
-const TITLES = { status: "Status", quest: "Daily quest", water: "Water", log: "Past days", exercises: "Exercises", foods: "Foods", ex: "Add exercise", food: "Add food", progress: "Progress", me: "Me" };
-const LINKS = { status: ["#quest", "Today's quest"], quest: ["#log", "Past days"], water: ["#quest", "Today's quest"], log: ["#quest", "‹ Quest"], exercises: ["#quest", "Today"], foods: ["#quest", "Today"], ex: ["#exercises", "‹ Exercises"], food: ["#foods", "‹ Foods"], progress: ["#log", "Past days"], me: ["#status", "Status"] };
+const TITLES = { status: "Status", quest: "Daily quest", water: "Water", skincare: "Skincare", log: "Past days", exercises: "Exercises", foods: "Foods", ex: "Add exercise", food: "Add food", progress: "Progress", me: "Me" };
+const LINKS = { status: ["#quest", "Today's quest"], quest: ["#log", "Past days"], water: ["#quest", "Today's quest"], skincare: ["#quest", "Today's quest"], log: ["#quest", "‹ Quest"], exercises: ["#quest", "Today"], foods: ["#quest", "Today"], ex: ["#exercises", "‹ Exercises"], food: ["#foods", "‹ Foods"], progress: ["#log", "Past days"], me: ["#status", "Status"] };
 function route() {
   const { v, id } = here();
   for (const s of document.querySelectorAll("section[data-view]")) s.hidden = s.dataset.view !== v;
@@ -1120,7 +1120,7 @@ function setup() {
   $("setupFile").onchange = async (e) => { const f = e.target.files[0]; if (!f) return; await restore(f); if (!S.profile.set) { const t = $("backupMsg").textContent; setup(); $("setupMsg").textContent = t; } };
 }
 async function start() {
-  for (const el of document.querySelectorAll("#drawerVer")) el.textContent = "Version " + APP_VERSION + " · " + APP_DATE;
+  for (const el of document.querySelectorAll("#drawer [data-app-version]")) el.textContent = typeof APP_VERSION === "string" ? APP_VERSION : "v1.6.3";
   route();
   try {
     idb = await openDb();
