@@ -75,7 +75,7 @@ label.f,.f{display:flex;flex-direction:column;gap:5px;font-size:14px}
 #drawer .shut{flex:1;border:0;background:none;min-height:100%}
 svg.chart{width:100%;height:auto;display:block}
 
-/* ---------- Water module (v1.5) ---------- */
+/* ---------- Water module (v1.6) ---------- */
 .w-hero{position:relative;overflow:hidden;min-height:220px;justify-content:space-between;padding:16px}
 .w-wave-wrap{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden}
 .w-fill{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(180deg,rgba(76,195,255,.34),rgba(10,72,196,.68));transition:height .55s cubic-bezier(.22,1,.36,1)}
@@ -95,3 +95,70 @@ svg.chart{width:100%;height:auto;display:block}
 .w-slot.past{opacity:.55}
 .w-slot.skip{opacity:.55;text-decoration:line-through}
 .w-subtabs button{min-height:42px;font-size:14px}
+
+#skincare-module .skincare-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+#skincare-module .skincare-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+#skincare-module .skincare-head h3 {
+  margin: 0;
+  margin-right: auto;
+}
+
+#skincare-module .skincare-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#skincare-module .skincare-slot h4 {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  opacity: 0.75;
+}
+
+#skincare-module .skincare-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: stretch;
+}
+
+#skincare-module .skincare-row > button[data-toggle] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  min-width: 0;
+  padding: 10px 12px;
+  line-height: 1.3;
+}
+
+#skincare-module .skincare-row > button[data-info] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  flex-shrink: 0;
+  padding: 0;
+}
+
+#skincare-module .skincare-tip {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  border-left: 2px solid currentColor;
+  opacity: 0.85;
+}
